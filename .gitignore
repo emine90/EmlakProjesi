@@ -1,0 +1,15 @@
+# Visual Studio ve derleme çıktıları
+.vs/
+bin/
+obj/
+*.user
+*.suo
+*.apk
+*.aab
+
+# Çalışırken oluşan veriler: hesaplar (e-posta, şifre özeti) ve yüklenen fotoğraflar
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+Emlak.Web/fotograflar/

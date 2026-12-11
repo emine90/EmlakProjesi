@@ -1,0 +1,82 @@
+@inject FotografDeposu Depo
+
+@* Fotoğraf yükleme, kaldırma ve kapak seçme alanı. İlan eklerken ve yayındaki ilanı düzenlerken kullanılır. *@
+<span class="alan-adi">Fotoğraflar <small>(en çok @Ilan.EnCokFotograf, her biri en çok 5 MB; ilki kapak olur)</small></span>
+@if (Dosyalar.Count < Ilan.EnCokFotograf)
+{
+    <label class="foto-birak">
+        <InputFile OnChange="Yukle" multiple accept="image/jpeg,image/png,image/webp" />
+        <span class="foto-simge" aria-hidden="true">＋</span>
+        <span><strong>Fotoğraf seç</strong> ya da buraya sürükle</span>
+    </label>
+}
+@if (Yukleniyor) { <p class="ipucu" role="status">Yükleniyor…</p> }
+@if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+@if (Dosyalar.Count > 0)
+{
+    <div class="foto-liste">
+        @for (int i = 0; i < Dosyalar.Count; i++)
+        {
+            var dosya = Dosyalar[i];
+            var sira = i + 1;
+            <figure>
+                <img src="@FotografDeposu.Url(dosya)" alt="Fotoğraf @sira" />
+                @if (i == 0)
+                {
+                    <figcaption>Kapak</figcaption>
+                }
+                else
+                {
+                    <button type="button" class="kapak-yap" aria-label="Fotoğraf @sira kapak yap" title="Kapak yap" @onclick="() => KapakYap(dosya)">★</button>
+                }
+                <button type="button" aria-label="Fotoğraf @sira kaldır" title="Kaldır" @onclick="() => Kaldir(dosya)">×</button>
+            </figure>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<string> Dosyalar { get; set; } = [];
+    [Parameter] public EventCallback<List<string>> DosyalarChanged { get; set; }
+
+    /// <summary>Kaldırılan fotoğraf hemen diskten de silinsin mi? (Henüz kaydedilmemiş ilanlarda evet.)</summary>
+    [Parameter] public bool KaldirinceSil { get; set; }
+
+    /// <summary>Bu oturumda yüklenen dosyalar; vazgeçilirse silinebilmeleri için.</summary>
+    public List<string> YeniYuklenenler { get; } = [];
+    public bool Yukleniyor { get; private set; }
+
+    private string? hata;
+
+    private async Task Yukle(InputFileChangeEventArgs e)
+    {
+        hata = null;
+        Yukleniyor = true;
+        var liste = Dosyalar.ToList();
+        var secilen = e.GetMultipleFiles(50);
+        int yer = Ilan.EnCokFotograf - liste.Count;
+        if (secilen.Count > yer) hata = $"En çok {Ilan.EnCokFotograf} fotoğraf eklenebilir; ilk {yer} tanesi alındı.";
+        foreach (var dosya in secilen.Take(yer))
+        {
+            try
+            {
+                var ad = await Depo.KaydetAsync(dosya);
+                liste.Add(ad);
+                YeniYuklenenler.Add(ad);
+            }
+            catch (ArgumentException h) { hata = h.Message; }
+            catch (IOException) { hata = $"\"{dosya.Name}\" yüklenemedi, tekrar dene."; }
+        }
+        Yukleniyor = false;
+        await DosyalarChanged.InvokeAsync(liste);
+    }
+
+    private async Task Kaldir(string dosya)
+    {
+        if (KaldirinceSil) Depo.Sil(dosya);
+        await DosyalarChanged.InvokeAsync(Dosyalar.Where(d => d != dosya).ToList());
+    }
+
+    private Task KapakYap(string dosya) =>
+        DosyalarChanged.InvokeAsync(Dosyalar.Where(d => d != dosya).Prepend(dosya).ToList());
+}

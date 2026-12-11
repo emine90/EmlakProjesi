@@ -1,0 +1,17 @@
+@* İç sayfaların lacivert başlık bandı; ana sayfadaki şehir manzarası burada da arkada durur. *@
+<section class="sayfa-bant">
+    @((MarkupString)Emlak.Web.Harita.Manzara.Svg)
+    <div class="bant-yazi">
+        @if (Ust is not null) { <p class="ust-yazi">@Ust</p> }
+        <h1>@Baslik</h1>
+        @if (Aciklama is not null) { <p class="bant-aciklama">@Aciklama</p> }
+        @ChildContent
+    </div>
+</section>
+
+@code {
+    [Parameter] public string? Ust { get; set; }
+    [Parameter, EditorRequired] public string Baslik { get; set; } = "";
+    [Parameter] public string? Aciklama { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

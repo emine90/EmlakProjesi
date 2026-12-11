@@ -1,0 +1,304 @@
+@page "/"
+@inherits YetkiliSayfa
+@inject IlanServisi Servis
+@inject RandevuServisi Randevular
+@inject FotografDeposu Fotograflar
+
+<PageTitle>Anahtar Emlak</PageTitle>
+
+<section class="kapak">
+    @((MarkupString)Emlak.Web.Harita.Manzara.Svg)
+    <div class="kapak-yazi">
+        <p class="ust-yazi">81 il · @Servis.Tumu.Count(i => i.Durum == IlanDurumu.Yayinda) ilan</p>
+        <h1>Hayalindeki evi <em>haritada</em> bul.</h1>
+        <DxTextBox @bind-Text="arama" BindValueMode="BindValueMode.OnInput" NullText="Semt, şehir veya ilan ara"
+                   ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" CssClass="arama" />
+    </div>
+</section>
+
+<section class="filtre" aria-label="Filtreler">
+    <label>Kategori<DxComboBox Data="kategoriler" @bind-Value="kategori" NullText="Hepsi" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" /></label>
+    <label>Durum<DxComboBox Data="turler" @bind-Value="tur" NullText="Hepsi" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" /></label>
+    <label>Şehir<DxComboBox Data="Sehirler.Tumu" @bind-Value="sehir" NullText="Hepsi" SearchMode="ListSearchMode.AutoSearch" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" /></label>
+    <label>En çok fiyat (TL)<DxSpinEdit @bind-Value="enCokFiyat" MinValue="0" Increment="500000" NullText="Sınırsız" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" /></label>
+    <label>En az oda<DxSpinEdit @bind-Value="enAzOda" MinValue="1" MaxValue="10" NullText="Farketmez" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" /></label>
+    <DxButton Text="Temizle" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Click="Temizle" />
+</section>
+
+<section class="bolum" aria-label="Harita">
+    <TurkiyeHaritasi Ilanlar="sonuc" @bind-SeciliSehir="sehir" IlanSecildi="Ac" />
+</section>
+
+<section class="bolum" aria-label="İlanlar">
+    <div class="bolum-baslik">
+        <h2>@(sehir is null ? "Tüm ilanlar" : $"{sehir} ilanları")</h2>
+        <span>@sonuc.Count ilan</span>
+    </div>
+    @if (sonuc.Count == 0)
+    {
+        <p class="bos">Bu filtrelere uyan ilan yok. Haritada başka bir il seç ya da Temizle'ye bas.</p>
+    }
+    <div class="izgara">
+        @foreach (var ilan in sonuc)
+        {
+            <article class="kart" @key="ilan.Id">
+                <div class="resim">
+                    <IlanResmi Ilan="ilan" />
+                    <span class="etiket @(ilan.Tur == IlanTuru.Kiralik ? "kiralik" : "")">@TurAdi(ilan)</span>
+                    @if (ilan.Fotograflar.Count > 1) { <span class="foto-sayisi">@ilan.Fotograflar.Count fotoğraf</span> }
+                    <button type="button" class="kalp" aria-pressed="@(Favori(ilan) ? "true" : "false")" aria-label="Favori: @ilan.Baslik"
+                            @onclick="@(() => Oturum.FavoriDegistir(ilan))">@(Favori(ilan) ? "♥" : "♡")</button>
+                </div>
+                <div class="bilgi">
+                    <strong class="fiyat">@Para(ilan.Fiyat)</strong>
+                    <h3>@ilan.Baslik</h3>
+                    <p class="yer"><i style="background:@Emlak.Web.Harita.HaritaRenkleri.Renk(ilan.Sehir)"></i>@ilan.Ilce, @ilan.Sehir</p>
+                    <p>@ilan.Ozet</p>
+                    <div class="dugmeler">
+                        <DxButton Text="İncele" RenderStyle="ButtonRenderStyle.Primary" Click="@(() => Ac(ilan))" />
+                        <DxButton Text="@(secili.Contains(ilan) ? "Seçildi" : "Karşılaştır")" RenderStyle="ButtonRenderStyle.Secondary"
+                                  RenderStyleMode="@(secili.Contains(ilan) ? ButtonRenderStyleMode.Contained : ButtonRenderStyleMode.Outline)"
+                                  Enabled="@(secili.Contains(ilan) || secili.Count < 3)" Click="@(() => SecimDegistir(ilan))" />
+                    </div>
+                </div>
+            </article>
+        }
+    </div>
+</section>
+
+@if (secili.Count > 0)
+{
+    <div class="cubuk">
+        <span>@secili.Count ilan seçildi (en çok 3)</span>
+        <DxButton Text="Karşılaştır" RenderStyle="ButtonRenderStyle.Primary" Enabled="@(secili.Count > 1)" Click="@(() => karsilastirAcik = true)" />
+        <DxButton Text="Vazgeç" RenderStyle="ButtonRenderStyle.Light" Click="@(() => secili.Clear())" />
+    </div>
+}
+
+<DxPopup @bind-Visible="detayAcik" HeaderText="@(detay?.Baslik ?? "")" Width="640px" MaxWidth="95vw" MaxHeight="92vh" Scrollable="true" CloseOnOutsideClick="true">
+    <BodyContentTemplate Context="govde">
+        @if (detay is not null)
+        {
+            var adet = detay.Fotograflar.Count;
+            <div class="galeri">
+                <div class="detay-resim">
+                    <IlanResmi Ilan="detay" Sira="fotoSira" />
+                    @if (adet > 1)
+                    {
+                        <button type="button" class="galeri-ok sol" aria-label="Önceki fotoğraf" @onclick="() => fotoSira = (fotoSira + adet - 1) % adet">‹</button>
+                        <button type="button" class="galeri-ok sag" aria-label="Sonraki fotoğraf" @onclick="() => fotoSira = (fotoSira + 1) % adet">›</button>
+                        <span class="galeri-sayac">@(fotoSira + 1) / @adet</span>
+                    }
+                </div>
+                @if (adet > 1)
+                {
+                    <div class="galeri-kucuk">
+                        @for (int i = 0; i < adet; i++)
+                        {
+                            var sira = i;
+                            <button type="button" class="@(sira == fotoSira ? "secili" : "")" aria-label="Fotoğraf @(sira + 1)" aria-pressed="@(sira == fotoSira ? "true" : "false")" @onclick="() => fotoSira = sira">
+                                <img src="@FotografDeposu.Url(detay.Fotograflar[sira])" alt="" loading="lazy" />
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+            @if (Oturum.Aktif.IlanEkleyebilir)
+            {
+                <DxButton Text="@(adet == 0 ? "Fotoğraf ekle" : "Fotoğrafları düzenle")" RenderStyle="ButtonRenderStyle.Secondary"
+                          RenderStyleMode="ButtonRenderStyleMode.Outline" Click="DuzenlemeyiAc" CssClass="foto-duzenle" />
+            }
+            <table class="tablo">
+                @foreach (var (ad, deger) in detay.KarsilastirmaBilgileri())
+                {
+                    <tr><th scope="row">@ad</th><td>@deger</td></tr>
+                }
+                <tr><th scope="row">Komisyon</th><td>@Para(detay.KomisyonHesapla())</td></tr>
+            </table>
+            @if (detay.Tur == IlanTuru.Satilik)
+            {
+                <h3>Kredi hesapla</h3>
+                <div class="kredi">
+                    <label>Peşinat (%)<DxSpinEdit @bind-Value="pesinat" MinValue="0" MaxValue="90" Increment="5" /></label>
+                    <label>Aylık faiz (%)<DxSpinEdit @bind-Value="faiz" MinValue="0m" MaxValue="20m" Increment="0.1m" /></label>
+                    <label>Vade (ay)<DxSpinEdit @bind-Value="vade" MinValue="1" MaxValue="240" Increment="12" /></label>
+                </div>
+                var k = KrediHesaplayici.Hesapla(detay.Fiyat * (100 - pesinat) / 100, faiz, vade);
+                <p class="taksit">Aylık taksit <strong>@Para(k.AylikTaksit)</strong></p>
+                <p>Toplam geri ödeme @Para(k.ToplamOdeme), bunun faizi @Para(k.ToplamFaiz).</p>
+            }
+            <h3>Yerinde görmek için randevu al</h3>
+            @if (randevuTamam is not null)
+            {
+                <p class="basari" role="status">@randevuTamam</p>
+            }
+            else
+            {
+                <div class="kredi">
+                    <label>Adın soyadın<DxTextBox @bind-Text="ad" /></label>
+                    <label>Telefonun<DxTextBox @bind-Text="telefon" NullText="05xx xxx xx xx" /></label>
+                    <label>Gün<DxDateEdit @bind-Date="gun" MinDate="DateTime.Today.AddDays(1)" MaxDate="DateTime.Today.AddDays(60)" /></label>
+                    <label>Saat<DxComboBox Data="Saatler" @bind-Value="saat" NullText="Seç" /></label>
+                </div>
+                @if (randevuHatasi is not null) { <p class="hata" role="alert">@randevuHatasi</p> }
+                <DxButton Text="Randevu al" RenderStyle="ButtonRenderStyle.Primary" Click="RandevuAl" CssClass="ust-bosluk" />
+            }
+        }
+    </BodyContentTemplate>
+</DxPopup>
+
+<DxPopup Visible="duzenleAcik" VisibleChanged="@((bool acik) => { if (!acik) Vazgec(); })" HeaderText="@($"Fotoğraflar · {detay?.Baslik}")"
+         Width="640px" MaxWidth="95vw" MaxHeight="92vh" Scrollable="true">
+    <BodyContentTemplate Context="govde">
+        <FotografSecici @ref="secici" @bind-Dosyalar="duzenlenen" />
+        @if (duzenlemeHatasi is not null) { <p class="hata" role="alert">@duzenlemeHatasi</p> }
+        <div class="dugmeler ust-bosluk">
+            <DxButton Text="Kaydet" RenderStyle="ButtonRenderStyle.Primary" Click="FotograflariKaydet" />
+            <DxButton Text="Vazgeç" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Click="Vazgec" />
+        </div>
+    </BodyContentTemplate>
+</DxPopup>
+
+<DxPopup @bind-Visible="karsilastirAcik" HeaderText="İlanları karşılaştır" Width="860px" MaxWidth="95vw" MaxHeight="92vh" Scrollable="true" CloseOnOutsideClick="true">
+    <BodyContentTemplate Context="govde">
+        @{ var bilgiler = secili.Select(i => i.KarsilastirmaBilgileri()).ToList(); }
+        <div class="kaydir">
+            <table class="tablo">
+                <tr><th></th>@foreach (var i in secili) { <th scope="col">@i.Baslik</th> }</tr>
+                @foreach (var ad in bilgiler.SelectMany(b => b.Keys).Distinct())
+                {
+                    <tr><th scope="row">@ad</th>@foreach (var b in bilgiler) { <td>@b.GetValueOrDefault(ad, "–")</td> }</tr>
+                }
+            </table>
+        </div>
+    </BodyContentTemplate>
+</DxPopup>
+
+@code {
+    // Filtreler
+    private string? arama, kategori, tur, sehir;
+    private decimal? enCokFiyat;
+    private int? enAzOda;
+    private readonly string[] kategoriler = ["Konut", "Arsa", "İş Yeri"];
+    private readonly string[] turler = ["Satılık", "Kiralık"];
+
+    private List<Ilan> sonuc = [];
+    private readonly List<Ilan> secili = [];
+
+    // Pencereler
+    private Ilan? detay;
+    private bool detayAcik, karsilastirAcik;
+    private int fotoSira;
+
+    // Yayındaki ilanın fotoğraflarını düzenleme
+    private bool duzenleAcik;
+    private List<string> duzenlenen = [];
+    private FotografSecici? secici;
+    private string? duzenlemeHatasi;
+    private int pesinat = 50, vade = 120;
+    private decimal faiz = 3m;
+
+    // Randevu
+    private string? ad, telefon, saat, randevuHatasi, randevuTamam;
+    private DateTime gun = DateTime.Today.AddDays(1);
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        FiltreUygula();
+    }
+
+    // Blazor her değişiklikte sayfayı yeniden çizer; sonuçları çizimden hemen önce tazeliyoruz.
+    protected override bool ShouldRender()
+    {
+        FiltreUygula();
+        return true;
+    }
+
+    private void FiltreUygula() => sonuc = Servis.Ara(new IlanFiltresi
+    {
+        Arama = arama,
+        Kategori = kategori,
+        Sehir = sehir,
+        Tur = tur switch { "Satılık" => IlanTuru.Satilik, "Kiralık" => IlanTuru.Kiralik, _ => null },
+        EnCokFiyat = enCokFiyat,
+        EnAzOda = enAzOda
+    });
+
+    private void Temizle()
+    {
+        arama = kategori = tur = sehir = null;
+        enCokFiyat = null;
+        enAzOda = null;
+    }
+
+    private void Ac(Ilan ilan)
+    {
+        detay = ilan;
+        detayAcik = true;
+        fotoSira = 0;
+        saat = randevuHatasi = randevuTamam = null;
+        if (Oturum.GirisYapildi) ad ??= Oturum.Aktif.AdSoyad;
+    }
+
+    private List<string> Saatler => detay is null ? [] :
+        Randevular.BosSaatler(detay, gun).Select(z => z.ToString("HH:mm")).ToList();
+
+    private void RandevuAl()
+    {
+        randevuHatasi = null;
+        if (saat is null) { randevuHatasi = "Bir saat seçmelisin."; return; }
+        try
+        {
+            var zaman = gun.Date + TimeSpan.Parse(saat);
+            Randevular.Al(new Randevu(detay!, ad ?? "", telefon ?? "", zaman));
+            randevuTamam = $"Randevun alındı: {zaman:d MMMM dddd, HH:mm}";
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            randevuHatasi = e.Message;
+        }
+    }
+
+    private void DuzenlemeyiAc()
+    {
+        duzenlenen = detay!.Fotograflar.ToList();
+        duzenlemeHatasi = null;
+        secici?.YeniYuklenenler.Clear();
+        detayAcik = false;
+        duzenleAcik = true;
+    }
+
+    private void FotograflariKaydet()
+    {
+        if (secici?.Yukleniyor == true) { duzenlemeHatasi = "Fotoğraflar yüklenirken bekle."; return; }
+        try
+        {
+            foreach (var dosya in Servis.FotograflariGuncelle(Oturum.Aktif, detay!, duzenlenen)) Fotograflar.Sil(dosya);
+            duzenleAcik = false;
+            Ac(detay!);
+        }
+        catch (Exception e) when (e is InvalidOperationException or UnauthorizedAccessException)
+        {
+            duzenlemeHatasi = e.Message;
+        }
+    }
+
+    private void Vazgec()
+    {
+        if (!duzenleAcik) return;
+        // Kaydedilmeden bırakılan yeni fotoğraflar diskte boşuna yer kaplamasın.
+        foreach (var dosya in (secici?.YeniYuklenenler ?? []).Except(detay!.Fotograflar)) Fotograflar.Sil(dosya);
+        duzenleAcik = false;
+        Ac(detay!);
+    }
+
+    private void SecimDegistir(Ilan ilan)
+    {
+        if (!secili.Remove(ilan)) secili.Add(ilan);
+    }
+
+    private bool Favori(Ilan ilan) => Oturum.Aktif.Favoriler.Any(f => f.Id == ilan.Id);
+    private static string Para(decimal tutar) => tutar.ToString("N0") + " TL";
+    private static string TurAdi(Ilan i) => i.Tur == IlanTuru.Satilik ? "Satılık" : "Kiralık";
+}

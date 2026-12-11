@@ -1,0 +1,36 @@
+@* İlanın fotoğrafı varsa onu, yoksa ilan türüne göre bir çizim gösterir. *@
+@if (Sira < Ilan.Fotograflar.Count)
+{
+    <img src="@FotografDeposu.Url(Ilan.Fotograflar[Sira])" alt="@Ilan.Baslik, fotoğraf @(Sira + 1)" loading="lazy" />
+    return;
+}
+<svg viewBox="0 0 320 170" preserveAspectRatio="xMidYMid slice" role="img" aria-label="@Ilan.Kategori çizimi">
+    <rect width="320" height="170" fill="@Gok" />
+    <circle cx="214" cy="40" r="17" fill="#FFC978" />
+    <path d="M0 118 Q80 78 160 110 T320 96 V170 H0Z" fill="#B3A8F5" />
+    <path d="M0 138 Q120 116 320 136 V170 H0Z" fill="#5B4CF5" />
+    @switch (Ilan)
+    {
+        case Konut:
+            <path d="M92 148 V88 L140 52 L188 88 V148Z" fill="#FFFFFF" />
+            <path d="M82 92 L140 46 L198 92" fill="none" stroke="#FF6B4A" stroke-width="9" stroke-linejoin="round" />
+            <rect x="129" y="112" width="22" height="36" fill="#FF6B4A" />
+            <rect x="103" y="100" width="16" height="16" fill="#FFD27A" /><rect x="161" y="100" width="16" height="16" fill="#FFD27A" />
+            break;
+        case Arsa:
+            <path d="M70 150 L112 118 H214 L262 150Z" fill="#FFD9A8" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="8 5" />
+            <rect x="160" y="84" width="4" height="46" fill="#3A2B86" /><path d="M164 84 H196 L188 94 L196 104 H164Z" fill="#FF6B4A" />
+            break;
+        default:
+            <rect x="88" y="66" width="132" height="82" fill="#FFFFFF" />
+            <path d="M82 66 H226 L218 90 H90Z" fill="#FF6B4A" />
+            <rect x="102" y="100" width="56" height="34" fill="#D7F1F4" /><rect x="174" y="100" width="30" height="48" fill="#5B4CF5" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public Ilan Ilan { get; set; } = default!;
+    [Parameter] public int Sira { get; set; }
+    private string Gok => (Ilan.Id % 3) switch { 0 => "#FFE4D6", 1 => "#E4E0FF", _ => "#D9F2EC" };
+}

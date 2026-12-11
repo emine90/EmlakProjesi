@@ -1,0 +1,88 @@
+@page "/giris"
+@inject Oturum Oturum
+@inject KullaniciServisi Kullanicilar
+@inject ProtectedSessionStorage Depo
+@inject NavigationManager Yol
+
+<PageTitle>Giriş | Anahtar Emlak</PageTitle>
+
+<SayfaBandi Ust="Anahtar Emlak" Baslik="@(yeniHesap ? "Aramıza katıl" : "Tekrar hoş geldin")" />
+
+<div class="sayfa bantli">
+    <section class="giris-kutu">
+        <aside class="giris-yan">
+            <Logo />
+            <h2>Anahtarın burada.</h2>
+            <ul>
+                <li>Favori ilanların her girişte seni bekler</li>
+                <li>Ev gezmek için randevunu saniyeler içinde al</li>
+                <li>Danışmansan ilanını haritadan yayına al</li>
+            </ul>
+        </aside>
+        <div class="giris-form">
+        <h2 class="giris-baslik">@(yeniHesap ? "Hesap aç" : "Giriş yap")</h2>
+        @if (yeniHesap && Kullanicilar.HicKullaniciYok)
+        {
+            <p class="basari ust-bosluk">Bu ilk hesap olduğu için yönetici olacak.</p>
+        }
+        <div class="form ust-bosluk">
+            @if (yeniHesap) { <label class="tam">Adın soyadın<DxTextBox @bind-Text="ad" /></label> }
+            <label class="tam">E-posta<DxTextBox @bind-Text="eposta" /></label>
+            <label class="tam">Şifre<DxTextBox @bind-Text="sifre" Password="true" NullText="@(yeniHesap ? "En az 8 karakter" : "")" /></label>
+            <div class="tam">
+                @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+                <DxButton Text="@(yeniHesap ? "Hesap aç" : "Giriş yap")" RenderStyle="ButtonRenderStyle.Primary" Click="Gonder" Enabled="!mesgul" CssClass="ust-bosluk" />
+            </div>
+            <p class="tam">
+                @(yeniHesap ? "Hesabın var mı?" : "Hesabın yok mu?")
+                <button type="button" class="baglanti" @onclick="Degistir">@(yeniHesap ? "Giriş yap" : "Hesap aç")</button>
+            </p>
+        </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private bool yeniHesap, mesgul;
+    private string? ad, eposta, sifre, hata;
+
+    protected override void OnInitialized() => yeniHesap = Kullanicilar.HicKullaniciYok;
+
+    private void Degistir() { yeniHesap = !yeniHesap; hata = null; }
+
+    private async Task Gonder()
+    {
+        hata = null;
+        mesgul = true;
+        try
+        {
+            Kullanici? kisi;
+            if (yeniHesap)
+            {
+                kisi = Kullanicilar.Kaydol(ad ?? "", eposta ?? "", sifre ?? "");
+            }
+            else
+            {
+                kisi = Kullanicilar.Giris(eposta ?? "", sifre ?? "");
+                if (kisi is null)
+                {
+                    await Task.Delay(1000);   // art arda şifre denemeyi yavaşlatır
+                    hata = "E-posta ya da şifre yanlış.";
+                    return;
+                }
+            }
+            sifre = null;
+            Oturum.GirisYap(kisi);
+            await Depo.SetAsync("kullanici", kisi.Id);
+            Yol.NavigateTo("/");
+        }
+        catch (ArgumentException e)
+        {
+            hata = e.Message;
+        }
+        finally
+        {
+            mesgul = false;
+        }
+    }
+}

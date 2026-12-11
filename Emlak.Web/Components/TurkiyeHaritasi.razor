@@ -1,0 +1,160 @@
+@using Emlak.Web.Harita
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+
+@* Türkiye'nin 81 ili, bölgelere göre renkli. Tıklanan il yakınlaştırılır. *@
+<div class="tr-harita @(KonumSec ? "konum-sec" : "")">
+    <div class="tr-ust">
+        @if (secili is not null)
+        {
+            <button type="button" class="tr-geri" @onclick="TumTurkiye">← Tüm Türkiye</button>
+            <div><strong>@secili.Ad</strong><span>@secili.Bolge · @(KonumSec ? "ilanın yerine tıkla" : $"{Sayi(secili.Ad)} ilan")</span></div>
+        }
+        else
+        {
+            <div><strong>Türkiye</strong><span>@(KonumSec ? "Önce ilanın ilini seç" : $"{Ilanlar.Count()} ilan · bir ile tıkla")</span></div>
+        }
+    </div>
+
+    <svg viewBox="-14 -14 1028 455" role="img" aria-label="Türkiye haritası">
+        <defs>
+            <filter id="tr-golge" x="-5%" y="-5%" width="110%" height="120%">
+                <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#2A1F7A" flood-opacity=".22" />
+            </filter>
+        </defs>
+        <g @ref="katman" class="tr-katman" style="@Donusum">
+            <g filter="url(#tr-golge)">
+                @foreach (var il in TurkiyeSekli.Iller)
+                {
+                    <path d="@il.Yol" class="@Sinif(il)" style="fill:@HaritaRenkleri.Renk(il.Ad)" @onclick="e => IlTikla(il, e)">
+                        <title>@il.Ad · @il.Bolge@(KonumSec ? "" : $" · {Sayi(il.Ad)} ilan")</title>
+                    </path>
+                }
+            </g>
+
+            @if (!KonumSec && secili is null)
+            {
+                @foreach (var (ad, adet) in sayilar)
+                {
+                    var s = HaritaRenkleri.Sekil(ad)!;
+                    <g class="tr-rozet" style="@Yerlestir(s.EtiketX, s.EtiketY)" tabindex="0" role="button" aria-label="@ad, @adet ilan"
+                       @onclick="() => SehirSec(ad)" @onkeydown="e => Tus(e, () => SehirSec(ad))">
+                        <circle r="13" />
+                        <text dy="4.5">@adet</text>
+                    </g>
+                }
+            }
+
+            @if (!KonumSec && secili is not null)
+            {
+                @foreach (var ilan in Ilanlar.Where(i => i.Sehir == secili.Ad))
+                {
+                    var (x, y) = TurkiyeSekli.Nokta(ilan.Enlem, ilan.Boylam);
+                    var yazi = Kisa(ilan.Fiyat);
+                    var en = yazi.Length * 7.4 + 22;
+                    <g class="tr-igne" style="@Yerlestir(x, y)" tabindex="0" role="button" aria-label="@ilan.Baslik, @yazi"
+                       @onclick="() => IlanSecildi.InvokeAsync(ilan)" @onkeydown="e => Tus(e, () => IlanSecildi.InvokeAsync(ilan))">
+                        <title>@ilan.Baslik</title>
+                        <path d="M0,0 L-6,-9 L6,-9 Z" />
+                        <rect x="@HaritaRenkleri.S(-en / 2)" y="-35" width="@HaritaRenkleri.S(en)" height="26" rx="13" />
+                        <text y="-17.5">@yazi</text>
+                    </g>
+                }
+            }
+
+            @if (KonumSec && Nokta is { } n)
+            {
+                var (x, y) = TurkiyeSekli.Nokta(n.Enlem, n.Boylam);
+                <g class="tr-secim" style="@Yerlestir(x, y)">
+                    <circle r="16" class="tr-dalga" />
+                    <circle r="8" />
+                </g>
+            }
+        </g>
+    </svg>
+
+    <ul class="tr-bolgeler" aria-label="Bölgeler">
+        @foreach (var (bolge, renk) in HaritaRenkleri.Bolgeler)
+        {
+            <li><i style="background:@renk"></i>@bolge</li>
+        }
+    </ul>
+</div>
+
+@code {
+    [Parameter] public IEnumerable<Ilan> Ilanlar { get; set; } = [];
+    [Parameter] public string? SeciliSehir { get; set; }
+    [Parameter] public EventCallback<string?> SeciliSehirChanged { get; set; }
+    [Parameter] public EventCallback<Ilan> IlanSecildi { get; set; }
+
+    /// <summary>İlan ekleme sayfasında: tıklanan yer ilanın konumu olur.</summary>
+    [Parameter] public bool KonumSec { get; set; }
+    [Parameter] public HaritaNoktasi? Nokta { get; set; }
+    [Parameter] public EventCallback<HaritaNoktasi> NoktaSecildi { get; set; }
+
+    private ElementReference katman;
+    private IJSObjectReference? modul;
+    private IlSekli? secili;
+    private double olcek = 1;
+    private string Donusum = "";
+    private List<(string Ad, int Adet)> sayilar = [];
+
+    protected override void OnParametersSet()
+    {
+        sayilar = Ilanlar.GroupBy(i => i.Sehir).Where(g => HaritaRenkleri.Sekil(g.Key) is not null)
+            .Select(g => (g.Key, g.Count())).ToList();
+
+        secili = HaritaRenkleri.Sekil(SeciliSehir);
+        double tx = 0, ty = 0;
+        olcek = 1;
+        if (secili is not null)
+        {
+            double en = secili.SagX - secili.SolX, boy = secili.AltY - secili.UstY;
+            olcek = Math.Min(Math.Min(TurkiyeSekli.Genislik / en, TurkiyeSekli.Yukseklik / boy) * 0.72, 9);
+            tx = TurkiyeSekli.Genislik / 2 - olcek * (secili.SolX + en / 2);
+            ty = TurkiyeSekli.Yukseklik / 2 - olcek * (secili.UstY + boy / 2);
+        }
+        Donusum = $"transform:translate({HaritaRenkleri.S(tx)}px,{HaritaRenkleri.S(ty)}px) scale({HaritaRenkleri.S(olcek)})";
+    }
+
+    // Rozet ve iğneler yakınlaşınca büyümesin diye ters ölçekle küçültülür.
+    private string Yerlestir(double x, double y) =>
+        $"transform:translate({HaritaRenkleri.S(x)}px,{HaritaRenkleri.S(y)}px) scale({(1 / olcek).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)})";
+
+    private string Sinif(IlSekli il) =>
+        secili is null ? "tr-il" : il.Ad == secili.Ad ? "tr-il secili" : "tr-il soluk";
+
+    private int Sayi(string il) => sayilar.FirstOrDefault(s => s.Ad == il).Adet;
+
+    private Task SehirSec(string? il) => SeciliSehirChanged.InvokeAsync(il);
+
+    private Task TumTurkiye() => SehirSec(null);
+
+    // Klavyeyle gezenler de rozet ve iğneleri Enter ya da boşlukla açabilsin.
+    private static Task Tus(KeyboardEventArgs e, Func<Task> islem) => e.Key is "Enter" or " " ? islem() : Task.CompletedTask;
+
+    private async Task IlTikla(IlSekli il, MouseEventArgs e)
+    {
+        if (!KonumSec)
+        {
+            await SehirSec(il.Ad == secili?.Ad ? null : il.Ad);
+            return;
+        }
+
+        // Tıklanan ekran noktasını harita koordinatına çevir (yakınlaştırma hesaba katılır).
+        modul ??= await Js.InvokeAsync<IJSObjectReference>("import", "/js/harita.js");
+        var nokta = await modul.InvokeAsync<double[]?>("nokta", katman, e.ClientX, e.ClientY);
+        if (nokta is not { Length: 2 }) return;
+        var (enlem, boylam) = TurkiyeSekli.Konum(nokta[0], nokta[1]);
+        await NoktaSecildi.InvokeAsync(new HaritaNoktasi(il.Ad, enlem, boylam));
+        if (il.Ad != secili?.Ad) await SehirSec(il.Ad);
+    }
+
+    private static string Kisa(decimal f) => f >= 1_000_000 ? $"{f / 1_000_000:0.#} mn TL" : $"{f / 1000:0.#} bin TL";
+
+    public async ValueTask DisposeAsync()
+    {
+        try { if (modul is not null) await modul.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

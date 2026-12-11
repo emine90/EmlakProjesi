@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <base href="/" />
+    <meta name="theme-color" content="#17133F" />
+    <meta name="description" content="Türkiye haritasında satılık ve kiralık ilanlar." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/ikonlar/favicon.png" />
+    <link rel="apple-touch-icon" href="/ikonlar/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Anahtar" />
+    @DxResourceManager.RegisterTheme(Tema)
+    @DxResourceManager.RegisterScripts()
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" />
+    <link rel="stylesheet" href="@Assets["css/site.css"]" />
+    <ImportMap />
+    <HeadOutlet @rendermode="InteractiveServer" />
+</head>
+<body>
+    <Routes @rendermode="InteractiveServer" />
+    <button type="button" id="uygulama-yukle" class="uygulama-yukle" hidden>📲 Uygulamayı yükle</button>
+    <script src="@Assets["js/uygulama.js"]"></script>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+</html>
+
+@code {
+    static readonly ITheme Tema = Themes.Fluent.Clone(p => p.Mode = ThemeMode.Light);
+}

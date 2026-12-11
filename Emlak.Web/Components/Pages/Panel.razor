@@ -1,0 +1,161 @@
+@page "/panel"
+@inherits YetkiliSayfa
+@inject IlanServisi Servis
+@inject RandevuServisi Randevular
+@inject KullaniciServisi Kullanicilar
+
+<PageTitle>Panel | Anahtar Emlak</PageTitle>
+
+@if (!Oturum.Aktif.PaneliGorebilir)
+{
+    <div class="sayfa"><p>Bu sayfayı yalnızca yönetici görebilir. <a href="/giris">Giriş yap</a></p></div>
+    return;
+}
+
+<SayfaBandi Ust="Yönetici" Baslik="Kontrol paneli" Aciklama="Portföyün, randevuların ve kullanıcıların tek ekranda.">
+    <div class="sayilar bant-sayilar">
+        <div><strong>@yayinda.Count</strong><span>yayındaki ilan</span></div>
+        <div><strong>@Milyon(yayinda.Where(i => i.Tur == IlanTuru.Satilik).Sum(i => i.Fiyat))</strong><span>satılık portföy</span></div>
+        <div><strong>@Milyon(yayinda.Sum(i => i.KomisyonHesapla()))</strong><span>beklenen komisyon</span></div>
+        <div><strong>@randevular.Count</strong><span>randevu</span></div>
+    </div>
+
+</SayfaBandi>
+
+<div class="sayfa bantli">
+    <div class="ikili">
+        <section class="kutu">
+            <h2>İlanların dağılımı</h2>
+            <DxPieChart Data="ozet" InnerDiameter="0.6">
+                <DxPieChartSeries ArgumentField="@((Satir s) => s.Kategori)" ValueField="@((Satir s) => s.Adet)">
+                    <DxChartSeriesLabel Visible="true" />
+                </DxPieChartSeries>
+                <DxChartLegend Position="RelativePosition.Outside" HorizontalAlignment="HorizontalAlignment.Center" VerticalAlignment="VerticalEdge.Bottom" />
+            </DxPieChart>
+        </section>
+        <section class="kutu">
+            <h2>Beklenen komisyon (bin TL)</h2>
+            <DxChart Data="ozet">
+                <DxChartBarSeries Name="Komisyon" Color="System.Drawing.Color.FromArgb(91, 76, 245)" ArgumentField="@((Satir s) => s.Kategori)" ValueField="@((Satir s) => s.KomisyonBin)">
+                    <DxChartSeriesLabel Visible="true" />
+                </DxChartBarSeries>
+                <DxChartLegend Visible="false" />
+            </DxChart>
+        </section>
+    </div>
+
+    <section class="kutu">
+        <h2>İlanlar</h2>
+        <DxGrid Data="ilanlar" ShowFilterRow="true" PageSize="10">
+            <Columns>
+                <DxGridDataColumn FieldName="Id" Caption="No" Width="70px" />
+                <DxGridDataColumn FieldName="Baslik" Caption="Başlık" MinWidth="220" />
+                <DxGridDataColumn FieldName="Kategori" MinWidth="110" />
+                <DxGridDataColumn FieldName="Sehir" Caption="Şehir" MinWidth="110" />
+                <DxGridDataColumn FieldName="Fiyat" Caption="Fiyat (TL)" DisplayFormat="N0" MinWidth="130" />
+                <DxGridDataColumn FieldName="Durum" MinWidth="110">
+                    <CellDisplayTemplate Context="hucre">@(((Ilan)hucre.DataItem).Durum == IlanDurumu.Yayinda ? "Yayında" : "Kapandı")</CellDisplayTemplate>
+                </DxGridDataColumn>
+                <DxGridDataColumn Caption="İşlem" Width="130px" AllowSort="false" FilterRowEditorVisible="false">
+                    <CellDisplayTemplate Context="hucre">
+                        @{ var ilan = (Ilan)hucre.DataItem; }
+                        @if (ilan.Durum == IlanDurumu.Yayinda)
+                        {
+                            <DxButton Text="Kapat" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Click="@(() => kapatilacak = ilan)" />
+                        }
+                    </CellDisplayTemplate>
+                </DxGridDataColumn>
+            </Columns>
+        </DxGrid>
+    </section>
+
+    <section class="kutu">
+        <h2>Randevular</h2>
+        @if (randevular.Count == 0)
+        {
+            <p>Henüz randevu yok. Bir ilanı açıp randevu alınca burada görünür.</p>
+        }
+        else
+        {
+            <DxGrid Data="randevular" PageSize="10">
+                <Columns>
+                    <DxGridDataColumn FieldName="Zaman" DisplayFormat="dd.MM.yyyy HH:mm" MinWidth="150" />
+                    <DxGridDataColumn FieldName="IlanBasligi" Caption="İlan" MinWidth="220" />
+                    <DxGridDataColumn FieldName="AdSoyad" Caption="Ad soyad" MinWidth="150" />
+                    <DxGridDataColumn FieldName="Telefon" MinWidth="140" />
+                </Columns>
+            </DxGrid>
+        }
+    </section>
+
+    <section class="kutu">
+        <h2>Kullanıcılar</h2>
+        <DxGrid Data="kullanicilar" PageSize="10">
+            <Columns>
+                <DxGridDataColumn FieldName="AdSoyad" Caption="Ad soyad" MinWidth="150" />
+                <DxGridDataColumn FieldName="Eposta" Caption="E-posta" MinWidth="200" />
+                <DxGridDataColumn FieldName="Rol" MinWidth="110" />
+                <DxGridDataColumn Caption="İşlem" Width="180px" AllowSort="false">
+                    <CellDisplayTemplate Context="hucre">
+                        @{ var kisi = (Kullanici)hucre.DataItem; }
+                        @if (!kisi.PaneliGorebilir)
+                        {
+                            var yeniRol = kisi.IlanEkleyebilir ? "Müşteri" : "Danışman";
+                            <DxButton Text="@($"{yeniRol} yap")" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Click="@(() => RolVer(kisi, yeniRol))" />
+                        }
+                    </CellDisplayTemplate>
+                </DxGridDataColumn>
+            </Columns>
+        </DxGrid>
+    </section>
+</div>
+
+<DxPopup Visible="@(kapatilacak is not null)" VisibleChanged="@((bool acik) => { if (!acik) kapatilacak = null; })" HeaderText="İlan kapatılsın mı?" Width="420px" MaxWidth="95vw">
+    <BodyContentTemplate Context="govde">
+        <p>"@kapatilacak?.Baslik" yayından kalkacak. Bu işlem geri alınamaz.</p>
+        <DxButton Text="İlanı kapat" RenderStyle="ButtonRenderStyle.Primary" Click="Kapat" CssClass="ust-bosluk" />
+    </BodyContentTemplate>
+</DxPopup>
+
+@code {
+    public record Satir(string Kategori, int Adet, decimal KomisyonBin);
+
+    private List<Ilan> ilanlar = [], yayinda = [];
+    private List<Satir> ozet = [];
+    private List<Randevu> randevular = [];
+    private List<Kullanici> kullanicilar = [];
+    private Ilan? kapatilacak;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Yenile();
+    }
+
+    private void Yenile()
+    {
+        ilanlar = Servis.Tumu.ToList();
+        yayinda = ilanlar.Where(i => i.Durum == IlanDurumu.Yayinda).ToList();
+        randevular = Randevular.Tumu;
+        kullanicilar = Kullanicilar.Tumu;
+        ozet = yayinda.GroupBy(i => i.Kategori)
+            .Select(g => new Satir(g.Key, g.Count(), Math.Round(g.Sum(i => i.KomisyonHesapla()) / 1000)))
+            .ToList();
+    }
+
+    private void RolVer(Kullanici kisi, string rol)
+    {
+        Kullanicilar.RolDegistir(Oturum.Aktif, kisi.Id, rol);
+        Yenile();
+    }
+
+    private void Kapat()
+    {
+        if (kapatilacak is null) return;
+        Servis.Kapat(Oturum.Aktif, kapatilacak);
+        kapatilacak = null;
+        Yenile();
+    }
+
+    private static string Milyon(decimal t) => t >= 1_000_000 ? $"{t / 1_000_000:0.##} milyon TL" : $"{t:N0} TL";
+}

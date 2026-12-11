@@ -1,0 +1,95 @@
+@page "/ilan-ekle"
+@inherits YetkiliSayfa
+@inject IlanServisi Servis
+
+<PageTitle>İlan ekle | Anahtar Emlak</PageTitle>
+
+@if (!Oturum.Aktif.IlanEkleyebilir)
+{
+    <div class="sayfa"><p>İlan eklemek için danışman ya da yönetici hesabıyla <a href="/giris">giriş yapmalısın</a>.</p></div>
+    return;
+}
+
+<SayfaBandi Ust="Danışman alanı" Baslik="Yeni ilan ver" Aciklama="Bilgileri doldur, haritada yerini işaretle, ilan hemen yayına girsin." />
+
+<div class="sayfa bantli">
+    @if (eklenen is not null)
+    {
+        <p class="basari" role="status">"@eklenen.Baslik" yayına alındı. <a href="/">İlanlarda gör</a></p>
+    }
+    <div class="ikili">
+        <section class="kutu form">
+            <h2 class="tam adim"><span>1</span>İlan bilgileri</h2>
+            <label class="tam">Başlık<DxTextBox @bind-Text="form.Baslik" NullText="Örnek: Parka bakan geniş daire" /></label>
+            <label>Kategori<DxComboBox Data="kategoriler" @bind-Value="form.Kategori" /></label>
+            <label>Durum<DxComboBox Data="turler" @bind-Value="tur" /></label>
+            <label>Fiyat (TL)<DxSpinEdit @bind-Value="form.Fiyat" MinValue="0m" Increment="10000m" /></label>
+            <label>Alan (m²)<DxSpinEdit @bind-Value="form.MetreKare" MinValue="0d" Increment="5d" /></label>
+            <label>Şehir<DxComboBox Data="Sehirler.Tumu" @bind-Value="form.Sehir" NullText="Seç" SearchMode="ListSearchMode.AutoSearch" /></label>
+            <label>İlçe<DxTextBox @bind-Text="form.Ilce" /></label>
+            @switch (form.Kategori)
+            {
+                case "Konut":
+                    <label>Oda<DxSpinEdit @bind-Value="form.OdaSayisi" MinValue="1" MaxValue="20" /></label>
+                    <label>Bina yaşı<DxSpinEdit @bind-Value="form.BinaYasi" MinValue="0" MaxValue="200" /></label>
+                    <DxCheckBox @bind-Checked="form.Esyali">Eşyalı</DxCheckBox>
+                    break;
+                case "Arsa":
+                    <DxCheckBox @bind-Checked="form.Imarli">İmarlı</DxCheckBox>
+                    break;
+                default:
+                    <label>Kullanım<DxTextBox @bind-Text="form.KullanimAmaci" /></label>
+                    break;
+            }
+            <div class="tam">
+                <FotografSecici @ref="secici" @bind-Dosyalar="fotograflar" KaldirinceSil="true" />
+            </div>
+            <div class="tam">
+                @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+                <DxButton Text="Yayına al" RenderStyle="ButtonRenderStyle.Primary" Click="Kaydet" CssClass="ust-bosluk" />
+            </div>
+        </section>
+        <section class="kutu">
+            <h2 class="adim"><span>2</span>Konumu haritada seç</h2>
+            <p class="ipucu">Önce ile tıkla, harita o ile yaklaşır. Sonra ilanın tam yerine tıkla.</p>
+            <TurkiyeHaritasi KonumSec="true" @bind-SeciliSehir="form.Sehir" Nokta="nokta" NoktaSecildi="KonumSec" />
+        </section>
+    </div>
+</div>
+
+@code {
+    private readonly string[] kategoriler = ["Konut", "Arsa", "İş Yeri"];
+    private readonly string[] turler = ["Satılık", "Kiralık"];
+    private string tur = "Satılık";
+    private IlanFormu form = new();
+    private string? hata;
+    private Ilan? eklenen;
+
+    private HaritaNoktasi? nokta;
+    private List<string> fotograflar = [];
+    private FotografSecici? secici;
+
+    private void KonumSec(HaritaNoktasi n)
+    {
+        nokta = n;
+        (form.Enlem, form.Boylam, form.Sehir) = (n.Enlem, n.Boylam, n.Il);
+    }
+
+    private void Kaydet()
+    {
+        hata = null;
+        eklenen = null;
+        if (string.IsNullOrWhiteSpace(form.Sehir) || string.IsNullOrWhiteSpace(form.Ilce)) { hata = "Şehri seçip ilçeyi yazmalısın."; return; }
+        if (form.Fiyat <= 0) { hata = "Fiyatı yazmalısın."; return; }
+        if (form.MetreKare <= 0) { hata = "Alanı (m²) yazmalısın."; return; }
+        if (string.IsNullOrWhiteSpace(form.Baslik)) { hata = "Başlığı yazmalısın."; return; }
+        if (secici?.Yukleniyor == true) { hata = "Fotoğraflar yüklenirken bekle."; return; }
+        if (nokta is null || nokta.Il != form.Sehir) { hata = "Haritada ilanın yerine tıklamalısın (seçtiğin ilin içinde)."; return; }
+
+        form.Tur = tur == "Satılık" ? IlanTuru.Satilik : IlanTuru.Kiralik;
+        eklenen = Servis.Ekle(Oturum.Aktif, form, fotograflar);
+        form = new();
+        fotograflar = [];
+        nokta = null;
+    }
+}

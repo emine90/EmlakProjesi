@@ -1,0 +1,56 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject Oturum Oturum
+@inject KullaniciServisi Kullanicilar
+@inject ProtectedSessionStorage Depo
+
+<header class="ust">
+    <a class="marka" href="/" aria-label="Anahtar Emlak, ana sayfa"><Logo />anahtar<span>.</span></a>
+    <nav aria-label="Ana menü">
+        <NavLink href="/" Match="NavLinkMatch.All"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9H3z" /></svg>İlanlar</NavLink>
+        @* Menü, kullanıcının türünü sormaz; yetkisini sorar (çok biçimlilik). *@
+        @if (Oturum.Aktif.IlanEkleyebilir) { <NavLink href="/ilan-ekle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>İlan ekle</NavLink> }
+        @if (Oturum.Aktif.PaneliGorebilir) { <NavLink href="/panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" /></svg>Panel</NavLink> }
+    </nav>
+    <div class="kisi">
+        @if (Oturum.GirisYapildi)
+        {
+            <span>@Oturum.Aktif.AdSoyad (@Oturum.Aktif.Rol)</span>
+            <button type="button" @onclick="Cikis">Çıkış</button>
+        }
+        else
+        {
+            <a href="/giris">Giriş yap</a>
+        }
+    </div>
+</header>
+<main>@Body</main>
+
+@code {
+    protected override void OnInitialized() => Oturum.Degisti += Yenile;
+
+    // Sayfa yenilenince oturumu geri yükler; tarayıcıda şifreli saklanan kullanıcı numarasını okur.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Oturum.GirisYapildi) return;
+        try
+        {
+            var kayit = await Depo.GetAsync<int>("kullanici");
+            if (kayit.Success && Kullanicilar.Bul(kayit.Value) is { } kisi) Oturum.GirisYap(kisi);
+        }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or JSException)
+        {
+            // Eski ya da bozuk kayıt: misafir olarak devam.
+        }
+    }
+
+    private async Task Cikis()
+    {
+        Oturum.CikisYap();
+        await Depo.DeleteAsync("kullanici");
+    }
+
+    private void Yenile() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Oturum.Degisti -= Yenile;
+}
