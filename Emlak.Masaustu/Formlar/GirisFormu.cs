@@ -28,12 +28,12 @@ public class GirisFormu : XtraForm
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
 
-        var bas = new PanelControl { Dock = DockStyle.Top, Height = 170, BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder };
+        var bas = new PanelControl { Dock = DockStyle.Top, Height = 128, BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder };
         bas.Appearance.BackColor = Gorunum.Lacivert;
         bas.Appearance.Options.UseBackColor = true;
-        var logo = new PictureBox { Image = Gorunum.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(64, 64), Location = new Point(28, 30), BackColor = Color.Transparent };
-        var marka = Yazi("anahtar.", 22, FontStyle.Bold, Color.White, new Point(28, 104));
-        var alt = Yazi("Yönetim uygulaması", 10, FontStyle.Regular, Gorunum.Amber, new Point(30, 138));
+        var logo = new PictureBox { Image = Gorunum.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(64, 64), Location = new Point(28, 32), BackColor = Color.Transparent };
+        var marka = Yazi("anahtar.", 22, FontStyle.Bold, Color.White, new Point(106, 28));
+        var alt = Yazi("Yönetim uygulaması", 10, FontStyle.Regular, Gorunum.Amber, new Point(109, 80));
         bas.Controls.AddRange([logo, marka, alt]);
 
         var yerlesim = new LayoutControl { Dock = DockStyle.Fill };
