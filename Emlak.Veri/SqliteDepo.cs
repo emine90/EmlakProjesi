@@ -3,14 +3,16 @@ using Emlak.Core.Modeller;
 using Emlak.Core.Servisler;
 using Microsoft.Data.Sqlite;
 
-namespace Emlak.Web;
+namespace Emlak.Veri;
 
 public class SqliteDepo : IVeriDeposu
 {
     private readonly string _baglanti;
+    private readonly string _dosya;
 
     public SqliteDepo(string dosya)
     {
+        _dosya = dosya;
         _baglanti = $"Data Source={dosya}";
         Calistir("""
             CREATE TABLE IF NOT EXISTS Ilanlar (
@@ -40,6 +42,16 @@ public class SqliteDepo : IVeriDeposu
                 KullaniciId INTEGER NOT NULL REFERENCES Kullanicilar(Id),
                 IlanId INTEGER NOT NULL REFERENCES Ilanlar(Id), PRIMARY KEY (KullaniciId, IlanId))
             """);
+    }
+
+    // Her kayıtta veritabanı dosyasının değişme zamanı değişir; diğer uygulama bunu görüp yeniden okur.
+    public long Surum
+    {
+        get
+        {
+            var bilgi = new FileInfo(_dosya);
+            return bilgi.Exists ? bilgi.LastWriteTimeUtc.Ticks ^ bilgi.Length : 0;
+        }
     }
 
     public List<Ilan> IlanlariOku() => Oku("""
@@ -74,7 +86,10 @@ public class SqliteDepo : IVeriDeposu
         Calistir("""
             INSERT INTO Ilanlar (Id, Kategori, Tur, Baslik, Fiyat, MetreKare, Sehir, Ilce, Enlem, Boylam, Durum, OdaSayisi, BinaYasi, Esyali, Imarli, KullanimAmaci)
             VALUES ($id, $kategori, $tur, $baslik, $fiyat, $m2, $sehir, $ilce, $enlem, $boylam, $durum, $oda, $yas, $esyali, $imarli, $kullanim)
-            ON CONFLICT (Id) DO UPDATE SET Fiyat = excluded.Fiyat, Durum = excluded.Durum
+            ON CONFLICT (Id) DO UPDATE SET Kategori = excluded.Kategori, Tur = excluded.Tur, Baslik = excluded.Baslik,
+                Fiyat = excluded.Fiyat, MetreKare = excluded.MetreKare, Sehir = excluded.Sehir, Ilce = excluded.Ilce,
+                Enlem = excluded.Enlem, Boylam = excluded.Boylam, Durum = excluded.Durum, OdaSayisi = excluded.OdaSayisi,
+                BinaYasi = excluded.BinaYasi, Esyali = excluded.Esyali, Imarli = excluded.Imarli, KullanimAmaci = excluded.KullanimAmaci
             """,
             ("$id", ilan.Id), ("$kategori", f.Kategori), ("$tur", (int)f.Tur), ("$baslik", f.Baslik),
             ("$fiyat", f.Fiyat.ToString(CultureInfo.InvariantCulture)), ("$m2", f.MetreKare), ("$sehir", f.Sehir ?? ""), ("$ilce", f.Ilce),
@@ -82,16 +97,19 @@ public class SqliteDepo : IVeriDeposu
             ("$esyali", f.Esyali ? 1 : 0), ("$imarli", f.Imarli ? 1 : 0), ("$kullanim", f.KullanimAmaci ?? ""));
     }
 
+    public void IlanSil(int ilanId) => Toplu(
+        ("DELETE FROM Favoriler WHERE IlanId = $id", [("$id", ilanId)]),
+        ("DELETE FROM Randevular WHERE IlanId = $id", [("$id", ilanId)]),
+        ("DELETE FROM Fotograflar WHERE IlanId = $id", [("$id", ilanId)]),
+        ("DELETE FROM Ilanlar WHERE Id = $id", [("$id", ilanId)]));
+
     public List<(int IlanId, string Dosya)> FotograflariOku() =>
         Oku("SELECT IlanId, Dosya FROM Fotograflar ORDER BY IlanId, Sira", r => (r.GetInt32(0), r.GetString(1)));
 
-    public void FotograflariYaz(int ilanId, IReadOnlyList<string> dosyalar)
-    {
-        Calistir("DELETE FROM Fotograflar WHERE IlanId = $ilan", ("$ilan", ilanId));
-        for (int sira = 0; sira < dosyalar.Count; sira++)
-            Calistir("INSERT INTO Fotograflar (IlanId, Sira, Dosya) VALUES ($ilan, $sira, $dosya)",
-                ("$ilan", ilanId), ("$sira", sira), ("$dosya", dosyalar[sira]));
-    }
+    public void FotograflariYaz(int ilanId, IReadOnlyList<string> dosyalar) => Toplu(
+        [("DELETE FROM Fotograflar WHERE IlanId = $ilan", [("$ilan", ilanId)]),
+         .. dosyalar.Select((dosya, sira) => ("INSERT INTO Fotograflar (IlanId, Sira, Dosya) VALUES ($ilan, $sira, $dosya)",
+             new (string, object)[] { ("$ilan", ilanId), ("$sira", sira), ("$dosya", dosya) }))]);
 
     public List<Randevu> RandevulariOku(IReadOnlyList<Ilan> ilanlar)
     {
@@ -105,6 +123,10 @@ public class SqliteDepo : IVeriDeposu
         "INSERT INTO Randevular (IlanId, Zaman, AdSoyad, Telefon) VALUES ($ilan, $zaman, $ad, $tel)",
         ("$ilan", v.Ilan.Id), ("$zaman", v.Zaman.ToString("s", CultureInfo.InvariantCulture)), ("$ad", v.AdSoyad), ("$tel", v.Telefon));
 
+    public void RandevuSil(int ilanId, DateTime zaman) => Calistir(
+        "DELETE FROM Randevular WHERE IlanId = $ilan AND Zaman = $zaman",
+        ("$ilan", ilanId), ("$zaman", zaman.ToString("s", CultureInfo.InvariantCulture)));
+
     public List<KullaniciKaydi> KullanicilariOku() => Oku(
         "SELECT Id, AdSoyad, Eposta, Rol, SifreOzeti FROM Kullanicilar ORDER BY Id",
         r => new KullaniciKaydi(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
@@ -113,6 +135,10 @@ public class SqliteDepo : IVeriDeposu
         INSERT INTO Kullanicilar (Id, AdSoyad, Eposta, Rol, SifreOzeti) VALUES ($id, $ad, $eposta, $rol, $ozet)
         ON CONFLICT (Id) DO UPDATE SET Rol = excluded.Rol
         """, ("$id", k.Id), ("$ad", k.AdSoyad), ("$eposta", k.Eposta), ("$rol", k.Rol), ("$ozet", k.SifreOzeti));
+
+    public void KullaniciSil(int kullaniciId) => Toplu(
+        ("DELETE FROM Favoriler WHERE KullaniciId = $id", [("$id", kullaniciId)]),
+        ("DELETE FROM Kullanicilar WHERE Id = $id", [("$id", kullaniciId)]));
 
     public List<int> FavorileriOku(int kullaniciId) =>
         Oku("SELECT IlanId FROM Favoriler WHERE KullaniciId = $k", r => r.GetInt32(0), ("$k", kullaniciId));
@@ -129,6 +155,21 @@ public class SqliteDepo : IVeriDeposu
         baglanti.Open();
         using var komut = Hazirla(baglanti, sql, degerler);
         komut.ExecuteNonQuery();
+    }
+
+    // Birden çok komut tek işlem (transaction) olarak çalışır: ya hepsi olur ya hiçbiri.
+    private void Toplu(params (string Sql, (string Ad, object Deger)[] Degerler)[] komutlar)
+    {
+        using var baglanti = new SqliteConnection(_baglanti);
+        baglanti.Open();
+        using var islem = baglanti.BeginTransaction();
+        foreach (var (sql, degerler) in komutlar)
+        {
+            using var komut = Hazirla(baglanti, sql, degerler);
+            komut.Transaction = islem;
+            komut.ExecuteNonQuery();
+        }
+        islem.Commit();
     }
 
     private List<T> Oku<T>(string sql, Func<SqliteDataReader, T> cevir, params (string Ad, object Deger)[] degerler)

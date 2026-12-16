@@ -1,5 +1,6 @@
 using System.Globalization;
 using Emlak.Core.Servisler;
+using Emlak.Veri;
 using Emlak.Web;
 using Emlak.Web.Components;
 using Microsoft.Extensions.FileProviders;
@@ -14,15 +15,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddDevExpressBlazor(_ => { });
 
-// Bütün veriler Emlak.Web klasöründeki emlak.db dosyasında durur.
-builder.Services.AddSingleton<IVeriDeposu>(new SqliteDepo(Path.Combine(builder.Environment.ContentRootPath, "emlak.db")));
+// Veritabanı ve fotoğraflar masaüstü uygulamasıyla ortak klasörde durur (bkz. VeriYolu).
+VeriYolu.Hazirla(eskiKlasor: builder.Environment.ContentRootPath);
+builder.Services.AddSingleton<IVeriDeposu>(new SqliteDepo(VeriYolu.Veritabani));
 builder.Services.AddSingleton(s => OrnekVeri.Olustur(s.GetRequiredService<IVeriDeposu>()));
 builder.Services.AddSingleton<RandevuServisi>();
 builder.Services.AddSingleton<KullaniciServisi>();
 
-var fotografKlasoru = Path.Combine(builder.Environment.ContentRootPath, "fotograflar");
-Directory.CreateDirectory(fotografKlasoru);
-builder.Services.AddSingleton(new FotografDeposu(fotografKlasoru));
+builder.Services.AddSingleton<FotografDeposu>();
 builder.Services.AddScoped<Oturum>();   // her ziyaretçiye ayrı oturum
 
 var app = builder.Build();
@@ -30,7 +30,7 @@ var app = builder.Build();
 // Yüklenen fotoğraflar /fotograflar adresinden sunulur.
 app.UseStaticFiles(new StaticFileOptions
 {
-    FileProvider = new PhysicalFileProvider(fotografKlasoru),
+    FileProvider = new PhysicalFileProvider(VeriYolu.Fotograflar),
     RequestPath = FotografDeposu.Adres
 });
 app.UseAntiforgery();

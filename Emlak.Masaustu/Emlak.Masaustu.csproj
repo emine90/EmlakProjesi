@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Danışman ve yöneticiler için DevExpress WinForms yönetim uygulaması. Web sitesiyle aynı veritabanını kullanır. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Emlak.Masaustu</RootNamespace>
+    <AssemblyTitle>Anahtar Emlak Yönetim</AssemblyTitle>
+    <ApplicationIcon>ikon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DevExpress.Win.Grid" Version="26.1.7" />
+    <PackageReference Include="DevExpress.Win.Navigation" Version="26.1.7" />
+    <ProjectReference Include="..\Emlak.Veri\Emlak.Veri.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="logo.png" />
+    <EmbeddedResource Include="ikon.ico" />
+  </ItemGroup>
+</Project>

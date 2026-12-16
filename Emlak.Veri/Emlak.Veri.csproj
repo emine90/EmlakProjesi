@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- VERİ ERİŞİM KATMANI: web sitesi ve masaüstü uygulaması aynı veritabanını bu proje üzerinden kullanır. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.*" />
+    <ProjectReference Include="..\Emlak.Core\Emlak.Core.csproj" />
+  </ItemGroup>
+</Project>

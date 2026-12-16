@@ -17,17 +17,30 @@ public record IlanFiltresi
 
 public class IlanServisi
 {
-    private readonly List<Ilan> _ilanlar;
+    private readonly Onbellek<Ilan> _onbellek;
     private readonly IVeriDeposu _depo;
     private readonly Lock _kilit = new();   // site aynı anda birden çok kişiye açık
 
     public IlanServisi(IVeriDeposu depo)
     {
         _depo = depo;
-        _ilanlar = depo.IlanlariOku();
-        var numarayla = _ilanlar.ToDictionary(i => i.Id);
-        foreach (var (ilanId, dosya) in depo.FotograflariOku())
+        _onbellek = new Onbellek<Ilan>(() => depo.Surum, Yukle);
+    }
+
+    private List<Ilan> _ilanlar => _onbellek.Liste;
+
+    private List<Ilan> Yukle()
+    {
+        var ilanlar = _depo.IlanlariOku();
+        var numarayla = ilanlar.ToDictionary(i => i.Id);
+        foreach (var (ilanId, dosya) in _depo.FotograflariOku())
             if (numarayla.TryGetValue(ilanId, out var ilan)) ilan.FotografEkle(dosya);
+        return ilanlar;
+    }
+
+    public Ilan? Bul(int id)
+    {
+        lock (_kilit) return _ilanlar.FirstOrDefault(i => i.Id == id);
     }
 
     public IReadOnlyList<Ilan> Tumu
@@ -40,10 +53,11 @@ public class IlanServisi
         YetkiIste(ekleyen, ekleyen.IlanEkleyebilir, "ilan ekleyemez");
         lock (_kilit)
         {
-            if (_ilanlar.Any(i => i.Id == ilan.Id))
+            var liste = _ilanlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            if (liste.Any(i => i.Id == ilan.Id))
                 throw new InvalidOperationException($"{ilan.Id} numaralı ilan zaten var.");
             _depo.IlanYaz(ilan);
-            _ilanlar.Add(ilan);
+            liste.Add(ilan);
         }
     }
 
@@ -53,11 +67,12 @@ public class IlanServisi
         YetkiIste(ekleyen, ekleyen.IlanEkleyebilir, "ilan ekleyemez");
         lock (_kilit)
         {
-            var ilan = IlanFabrikasi.Olustur(_ilanlar.Select(i => i.Id).DefaultIfEmpty().Max() + 1, form);
+            var liste = _ilanlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            var ilan = IlanFabrikasi.Olustur(liste.Select(i => i.Id).DefaultIfEmpty().Max() + 1, form);
             foreach (var dosya in fotograflar ?? []) ilan.FotografEkle(dosya);
             _depo.IlanYaz(ilan);
             _depo.FotograflariYaz(ilan.Id, ilan.Fotograflar);
-            _ilanlar.Add(ilan);
+            liste.Add(ilan);
             return ilan;
         }
     }
@@ -75,11 +90,48 @@ public class IlanServisi
         }
     }
 
+    /// <summary>İlanın bilgilerini değiştirir. Kategori de değişebilir; numara, fotoğraflar ve yayın durumu korunur.</summary>
+    public Ilan Guncelle(Kullanici duzenleyen, int ilanId, IlanFormu form)
+    {
+        YetkiIste(duzenleyen, duzenleyen.IlanEkleyebilir, "ilan düzenleyemez");
+        lock (_kilit)
+        {
+            var liste = _ilanlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            var eski = liste.FirstOrDefault(i => i.Id == ilanId)
+                ?? throw new InvalidOperationException("İlan bulunamadı; başka biri silmiş olabilir.");
+            var yeni = IlanFabrikasi.Olustur(ilanId, form);   // kurallara uymayan bilgi burada reddedilir
+            yeni.FotograflariDegistir(eski.Fotograflar.ToList());
+            if (eski.Durum == IlanDurumu.Kapandi) yeni.Kapat();
+            _depo.IlanYaz(yeni);
+            liste[liste.IndexOf(eski)] = yeni;
+            return yeni;
+        }
+    }
+
+    /// <summary>İlanı ve ona bağlı randevu, favori ve fotoğraf kayıtlarını kalıcı olarak siler.
+    /// Diskten silinmesi gereken fotoğraf dosyalarının adlarını döndürür.</summary>
+    public List<string> Sil(Kullanici silen, int ilanId)
+    {
+        YetkiIste(silen, silen.PaneliGorebilir, "ilan silemez");
+        lock (_kilit)
+        {
+            var liste = _ilanlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            var ilan = liste.FirstOrDefault(i => i.Id == ilanId)
+                ?? throw new InvalidOperationException("İlan bulunamadı; zaten silinmiş olabilir.");
+            _depo.IlanSil(ilanId);
+            liste.Remove(ilan);
+            return ilan.Fotograflar.ToList();
+        }
+    }
+
     public void Kapat(Kullanici kapatan, Ilan ilan)
     {
         YetkiIste(kapatan, kapatan.PaneliGorebilir, "ilan kapatamaz");
-        ilan.Kapat();
-        _depo.IlanYaz(ilan);
+        lock (_kilit)
+        {
+            ilan.Kapat();
+            _depo.IlanYaz(ilan);
+        }
     }
 
     private static void YetkiIste(Kullanici kisi, bool yetkili, string islem)

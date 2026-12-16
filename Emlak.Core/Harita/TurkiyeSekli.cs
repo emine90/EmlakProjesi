@@ -1,6 +1,6 @@
 // Bu dosya araçla üretildi: 81 ilin sınırları (kaynak: github.com/cihadturhan/tr-geojson).
 // Elle düzenleme; sınır çizgileri sadeleştirilmiş, gerçek ölçü değildir.
-namespace Emlak.Web.Harita;
+namespace Emlak.Core.Harita;
 
 public record IlSekli(string Ad, string Bolge, string Yol, double EtiketX, double EtiketY,
                       double SolX, double UstY, double SagX, double AltY);
@@ -18,6 +18,10 @@ public static class TurkiyeSekli
     /// <summary>Haritadaki noktayı enlem/boylama çevirir.</summary>
     public static (double Enlem, double Boylam) Konum(double x, double y) =>
         (KuzeyEnlem - y / Olcek, BatiBoylam + x / (BoylamCarpani * Olcek));
+
+    /// <summary>Bir ilin haritadaki orta noktasının enlem ve boylamı.</summary>
+    public static (double Enlem, double Boylam)? Merkez(string? il) =>
+        Iller.FirstOrDefault(i => i.Ad == il) is { } s ? Konum(s.EtiketX, s.EtiketY) : null;
 
     public static readonly IlSekli[] Iller =
     [

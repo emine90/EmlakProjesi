@@ -6,7 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DevExpress.Blazor" Version="26.1.7" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.*" />
-    <ProjectReference Include="..\Emlak.Core\Emlak.Core.csproj" />
+    <ProjectReference Include="..\Emlak.Veri\Emlak.Veri.csproj" />
   </ItemGroup>
 </Project>

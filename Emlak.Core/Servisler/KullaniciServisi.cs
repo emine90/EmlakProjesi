@@ -5,8 +5,10 @@ namespace Emlak.Core.Servisler;
 
 public class KullaniciServisi(IVeriDeposu depo)
 {
-    private readonly List<KullaniciKaydi> _kayitlar = depo.KullanicilariOku();
+    private readonly Onbellek<KullaniciKaydi> _onbellek = new(() => depo.Surum, depo.KullanicilariOku);
     private readonly Lock _kilit = new();
+
+    private List<KullaniciKaydi> _kayitlar => _onbellek.Liste;
 
     public bool HicKullaniciYok { get { lock (_kilit) return _kayitlar.Count == 0; } }
 
@@ -27,13 +29,14 @@ public class KullaniciServisi(IVeriDeposu depo)
         var ozet = SifreKoruyucu.Ozetle(sifre);
         lock (_kilit)
         {
-            if (_kayitlar.Any(k => k.Eposta == Duzelt(eposta)))
+            var liste = _kayitlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            if (liste.Any(k => k.Eposta == Duzelt(eposta)))
                 throw new ArgumentException("Bu e-posta ile zaten bir hesap var.");
 
-            var kayit = new KullaniciKaydi(_kayitlar.Select(k => k.Id).DefaultIfEmpty().Max() + 1,
-                adSoyad.Trim(), Duzelt(eposta), _kayitlar.Count == 0 ? "Yönetici" : "Müşteri", ozet);
+            var kayit = new KullaniciKaydi(liste.Select(k => k.Id).DefaultIfEmpty().Max() + 1,
+                adSoyad.Trim(), Duzelt(eposta), liste.Count == 0 ? "Yönetici" : "Müşteri", ozet);
             depo.KullaniciYaz(kayit);
-            _kayitlar.Add(kayit);
+            liste.Add(kayit);
             return Uret(kayit);
         }
     }
@@ -52,11 +55,27 @@ public class KullaniciServisi(IVeriDeposu depo)
         if (yeniRol is not ("Müşteri" or "Danışman")) throw new ArgumentException("Bu rol verilemez.");
         lock (_kilit)
         {
-            int i = _kayitlar.FindIndex(k => k.Id == kullaniciId);
-            if (i < 0 || _kayitlar[i].Rol == "Yönetici") throw new ArgumentException("Bu kullanıcının rolü değiştirilemez.");
-            var yeni = _kayitlar[i] with { Rol = yeniRol };
+            var liste = _kayitlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            int i = liste.FindIndex(k => k.Id == kullaniciId);
+            if (i < 0 || liste[i].Rol == "Yönetici") throw new ArgumentException("Bu kullanıcının rolü değiştirilemez.");
+            var yeni = liste[i] with { Rol = yeniRol };
             depo.KullaniciYaz(yeni);
-            _kayitlar[i] = yeni;
+            liste[i] = yeni;
+        }
+    }
+
+    /// <summary>Yönetici, kendisi ve diğer yöneticiler dışındaki bir hesabı siler.</summary>
+    public void Sil(Kullanici silen, int kullaniciId)
+    {
+        if (!silen.PaneliGorebilir) throw new UnauthorizedAccessException($"{silen.Rol} hesap silemez.");
+        if (silen.Id == kullaniciId) throw new ArgumentException("Kendi hesabını silemezsin.");
+        lock (_kilit)
+        {
+            var liste = _kayitlar;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            var kayit = liste.FirstOrDefault(k => k.Id == kullaniciId) ?? throw new ArgumentException("Kullanıcı bulunamadı.");
+            if (kayit.Rol == "Yönetici") throw new ArgumentException("Yönetici hesabı silinemez.");
+            depo.KullaniciSil(kullaniciId);
+            liste.Remove(kayit);
         }
     }
 

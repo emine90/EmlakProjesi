@@ -4,8 +4,10 @@ namespace Emlak.Core.Servisler;
 
 public class RandevuServisi(IVeriDeposu depo, IlanServisi ilanlar)
 {
-    private readonly List<Randevu> _randevular = depo.RandevulariOku(ilanlar.Tumu);
+    private readonly Onbellek<Randevu> _onbellek = new(() => depo.Surum, () => depo.RandevulariOku(ilanlar.Tumu));
     private readonly Lock _kilit = new();   // aynı anda gelen iki istek çakışmasın
+
+    private List<Randevu> _randevular => _onbellek.Liste;
 
     public List<Randevu> Tumu
     {
@@ -26,12 +28,24 @@ public class RandevuServisi(IVeriDeposu depo, IlanServisi ilanlar)
     {
         lock (_kilit)
         {
+            var liste = _randevular;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
             if (randevu.Ilan.Durum != IlanDurumu.Yayinda)
                 throw new InvalidOperationException("Bu ilan yayından kalkmış.");
             if (!BosSaatler(randevu.Ilan, randevu.Zaman).Contains(randevu.Zaman))
                 throw new InvalidOperationException("Bu saat dolu, başka bir saat seç.");
             depo.RandevuYaz(randevu);
-            _randevular.Add(randevu);
+            liste.Add(randevu);
+        }
+    }
+
+    public void Iptal(Kullanici iptalEden, Randevu randevu)
+    {
+        if (!iptalEden.IlanEkleyebilir) throw new UnauthorizedAccessException($"{iptalEden.Rol} randevu iptal edemez.");
+        lock (_kilit)
+        {
+            var liste = _randevular;   // kayıttan sonra liste yeniden okunabileceği için önce alınır
+            depo.RandevuSil(randevu.Ilan.Id, randevu.Zaman);
+            liste.RemoveAll(r => r.Ilan.Id == randevu.Ilan.Id && r.Zaman == randevu.Zaman);
         }
     }
 }
