@@ -22,6 +22,11 @@ builder.Services.AddSingleton(s => OrnekVeri.Olustur(s.GetRequiredService<IVeriD
 builder.Services.AddSingleton<RandevuServisi>();
 builder.Services.AddSingleton<KullaniciServisi>();
 
+// Yapay zekâ ile ilan açıklaması. Anahtar: ANTHROPIC_API_KEY ortam değişkeni
+// ya da appsettings.Development.json içinde "Anthropic": { "ApiKey": "..." } (bu dosya git'e gitmez).
+builder.Services.AddSingleton(_ => IlanYazari.Olustur(
+    builder.Configuration["Anthropic:ApiKey"], builder.Configuration["Anthropic:Model"]));
+
 builder.Services.AddSingleton<FotografDeposu>();
 builder.Services.AddScoped<Oturum>();   // her ziyaretçiye ayrı oturum
 

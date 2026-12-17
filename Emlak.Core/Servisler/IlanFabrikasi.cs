@@ -19,18 +19,24 @@ public class IlanFormu
     public bool Esyali { get; set; }
     public bool Imarli { get; set; }
     public string KullanimAmaci { get; set; } = "Mağaza";
+    public string Aciklama { get; set; } = "";
 }
 
 // FABRİKA TASARIM DESENİ: hangi alt sınıfın üretileceğine tek yerde karar verilir.
 public static class IlanFabrikasi
 {
-    public static Ilan Olustur(int id, IlanFormu f) => f.Kategori switch
+    public static Ilan Olustur(int id, IlanFormu f)
     {
-        "Konut" => new Konut(id, f.Baslik, f.Tur, f.Fiyat, f.MetreKare, f.Sehir ?? "", f.Ilce, f.Enlem, f.Boylam, f.OdaSayisi, f.BinaYasi, f.Esyali),
-        "Arsa" => new Arsa(id, f.Baslik, f.Tur, f.Fiyat, f.MetreKare, f.Sehir ?? "", f.Ilce, f.Enlem, f.Boylam, f.Imarli),
-        "İş Yeri" => new IsYeri(id, f.Baslik, f.Tur, f.Fiyat, f.MetreKare, f.Sehir ?? "", f.Ilce, f.Enlem, f.Boylam, f.KullanimAmaci),
-        _ => throw new ArgumentException($"Bilinmeyen kategori: {f.Kategori}")
-    };
+        Ilan ilan = f.Kategori switch
+        {
+            "Konut" => new Konut(id, f.Baslik, f.Tur, f.Fiyat, f.MetreKare, f.Sehir ?? "", f.Ilce, f.Enlem, f.Boylam, f.OdaSayisi, f.BinaYasi, f.Esyali),
+            "Arsa" => new Arsa(id, f.Baslik, f.Tur, f.Fiyat, f.MetreKare, f.Sehir ?? "", f.Ilce, f.Enlem, f.Boylam, f.Imarli),
+            "İş Yeri" => new IsYeri(id, f.Baslik, f.Tur, f.Fiyat, f.MetreKare, f.Sehir ?? "", f.Ilce, f.Enlem, f.Boylam, f.KullanimAmaci),
+            _ => throw new ArgumentException($"Bilinmeyen kategori: {f.Kategori}")
+        };
+        ilan.AciklamaDegistir(f.Aciklama);
+        return ilan;
+    }
 
     /// <summary>İlanı veritabanına yazılabilecek düz bilgiye çevirir.</summary>
     public static IlanFormu FormaCevir(Ilan i)
@@ -38,7 +44,7 @@ public static class IlanFabrikasi
         var f = new IlanFormu
         {
             Kategori = i.Kategori, Tur = i.Tur, Baslik = i.Baslik, Fiyat = i.Fiyat, MetreKare = i.MetreKare,
-            Sehir = i.Sehir, Ilce = i.Ilce, Enlem = i.Enlem, Boylam = i.Boylam
+            Sehir = i.Sehir, Ilce = i.Ilce, Enlem = i.Enlem, Boylam = i.Boylam, Aciklama = i.Aciklama
         };
         switch (i)
         {

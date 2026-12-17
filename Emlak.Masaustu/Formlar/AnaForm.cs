@@ -166,14 +166,14 @@ public class AnaForm : RibbonForm
 
     private void YeniIlan()
     {
-        using var form = new IlanDuzenleFormu(_kullanici, _servis.Ilanlar, null);
+        using var form = new IlanDuzenleFormu(_kullanici, _servis.Ilanlar, _servis.Yazari, null);
         if (form.ShowDialog(this) == DialogResult.OK) Yenile();
     }
 
     private void SeciliyiDuzenle()
     {
         if (Secili is not { } ilan) return;
-        using var form = new IlanDuzenleFormu(_kullanici, _servis.Ilanlar, ilan);
+        using var form = new IlanDuzenleFormu(_kullanici, _servis.Ilanlar, _servis.Yazari, ilan);
         if (form.ShowDialog(this) == DialogResult.OK) Yenile();
     }
 

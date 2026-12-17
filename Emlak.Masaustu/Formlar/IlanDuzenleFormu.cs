@@ -15,6 +15,7 @@ public class IlanDuzenleFormu : XtraForm
 {
     private readonly Kullanici _kullanici;
     private readonly IlanServisi _ilanlar;
+    private readonly IlanYazari _yazari;
     private readonly Ilan? _ilan;
     private readonly DXErrorProvider _hatalar = new();
 
@@ -24,17 +25,20 @@ public class IlanDuzenleFormu : XtraForm
         _enlem = Sayi(35, 43, 0.001m, "0.0000"), _boylam = Sayi(25, 45, 0.001m, "0.0000"),
         _oda = Sayi(1, 20, 1, "N0"), _binaYasi = Sayi(0, 200, 1, "N0");
     private readonly CheckEdit _esyali = new() { Text = "Eşyalı" }, _imarli = new() { Text = "İmarlı" };
+    private readonly MemoEdit _aciklama = new();
+    private readonly SimpleButton _aiDugme = new() { Text = "Yapay zekâ ile yaz", Size = new Size(160, 36), Anchor = AnchorStyles.Left | AnchorStyles.Top };
     private LayoutControlItem _odaOge = null!, _yasOge = null!, _esyaliOge = null!, _imarliOge = null!, _kullanimOge = null!;
 
-    public IlanDuzenleFormu(Kullanici kullanici, IlanServisi ilanlar, Ilan? ilan)
+    public IlanDuzenleFormu(Kullanici kullanici, IlanServisi ilanlar, IlanYazari yazari, Ilan? ilan)
     {
         _kullanici = kullanici;
         _ilanlar = ilanlar;
+        _yazari = yazari;
         _ilan = ilan;
 
         Text = ilan is null ? "Yeni ilan" : $"İlanı düzenle — No {ilan.Id}";
         Icon = Gorunum.Ikon();
-        ClientSize = new Size(620, 560);
+        ClientSize = new Size(620, 740);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
@@ -72,6 +76,10 @@ public class IlanDuzenleFormu : XtraForm
         _esyaliOge = Oge(y, _esyali, null);
         _imarliOge = Oge(y, _imarli, null);
         _kullanimOge = Oge(y, _kullanim, "Kullanım amacı (ör. Mağaza, Ofis)");
+        var aciklama = Oge(y, _aciklama, "Açıklama (birkaç not yazıp yapay zekâya tamamlatabilirsin)");
+        aciklama.SizeConstraintsType = SizeConstraintsType.Custom;
+        aciklama.MinSize = new Size(100, 150);
+        aciklama.MaxSize = new Size(0, 150);
         y.Root.AddItem(new EmptySpaceItem());
         y.EndUpdate();
         Controls.Add(y);
@@ -89,6 +97,9 @@ public class IlanDuzenleFormu : XtraForm
         _ilce.Properties.MaxLength = 40;
         _baslik.Properties.MaxLength = 80;
         _baslik.Properties.NullValuePrompt = "Örnek: Parka bakan geniş daire";
+        _aciklama.Properties.MaxLength = Ilan.EnUzunAciklama;
+        _aciklama.Properties.WordWrap = true;
+        _aciklama.Properties.ScrollBars = ScrollBars.Vertical;
     }
 
     private void DugmeleriKur()
@@ -99,7 +110,14 @@ public class IlanDuzenleFormu : XtraForm
         kaydet.Appearance.ForeColor = Color.White;
         kaydet.Appearance.Options.UseBackColor = kaydet.Appearance.Options.UseForeColor = true;
         var vazgec = new SimpleButton { Text = "Vazgeç", Size = new Size(100, 36), Anchor = AnchorStyles.Right | AnchorStyles.Top, DialogResult = DialogResult.Cancel };
-        alt.Controls.AddRange([kaydet, vazgec]);
+        alt.Controls.AddRange([kaydet, vazgec, _aiDugme]);
+        _aiDugme.Location = new Point(16, 12);
+        _aiDugme.Click += async (_, _) => await AciklamaYaz();
+        if (!_yazari.Hazir)
+        {
+            _aiDugme.Enabled = false;
+            _aiDugme.ToolTip = _yazari.HazirDegilMesaji;
+        }
         alt.Resize += (_, _) =>
         {
             kaydet.Location = new Point(alt.Width - kaydet.Width - 16, 12);
@@ -128,6 +146,7 @@ public class IlanDuzenleFormu : XtraForm
         _esyali.Checked = f.Esyali;
         _imarli.Checked = f.Imarli;
         _kullanim.Text = f.KullanimAmaci;
+        _aciklama.Text = f.Aciklama;
     }
 
     // Kategoriye göre yalnızca anlamlı alanlar görünür: oda sayısı konutta, imar arsada vardır.
@@ -143,27 +162,10 @@ public class IlanDuzenleFormu : XtraForm
     private void Kaydet()
     {
         if (!Dogrula()) return;
-        var form = new IlanFormu
-        {
-            Kategori = _kategori.Text,
-            Tur = _tur.SelectedIndex == 0 ? IlanTuru.Satilik : IlanTuru.Kiralik,
-            Baslik = _baslik.Text.Trim(),
-            Fiyat = _fiyat.Value,
-            MetreKare = (double)_metreKare.Value,
-            Sehir = _sehir.Text,
-            Ilce = _ilce.Text.Trim(),
-            Enlem = (double)_enlem.Value,
-            Boylam = (double)_boylam.Value,
-            OdaSayisi = (int)_oda.Value,
-            BinaYasi = (int)_binaYasi.Value,
-            Esyali = _esyali.Checked,
-            Imarli = _imarli.Checked,
-            KullanimAmaci = string.IsNullOrWhiteSpace(_kullanim.Text) ? "Mağaza" : _kullanim.Text.Trim()
-        };
         try
         {
-            if (_ilan is null) _ilanlar.Ekle(_kullanici, form);
-            else _ilanlar.Guncelle(_kullanici, _ilan.Id, form);
+            if (_ilan is null) _ilanlar.Ekle(_kullanici, FormuOku());
+            else _ilanlar.Guncelle(_kullanici, _ilan.Id, FormuOku());
             DialogResult = DialogResult.OK;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or UnauthorizedAccessException)
@@ -171,6 +173,47 @@ public class IlanDuzenleFormu : XtraForm
             XtraMessageBox.Show(this, e.Message, "İlan kaydedilemedi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
+
+    // YAPAY ZEKÂ: formdaki bilgilerden açıklama yazdırır; beklerken pencere donmaz (async/await).
+    private async Task AciklamaYaz()
+    {
+        _aiDugme.Enabled = false;
+        _aiDugme.Text = "Yazılıyor…";
+        UseWaitCursor = true;
+        try
+        {
+            _aciklama.Text = await _yazari.AciklamaYazAsync(FormuOku());
+        }
+        catch (InvalidOperationException e)
+        {
+            XtraMessageBox.Show(this, e.Message, "Açıklama yazılamadı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            UseWaitCursor = false;
+            _aiDugme.Text = "Yapay zekâ ile yaz";
+            _aiDugme.Enabled = true;
+        }
+    }
+
+    private IlanFormu FormuOku() => new()
+    {
+        Kategori = _kategori.Text,
+        Tur = _tur.SelectedIndex == 0 ? IlanTuru.Satilik : IlanTuru.Kiralik,
+        Baslik = _baslik.Text.Trim(),
+        Fiyat = _fiyat.Value,
+        MetreKare = (double)_metreKare.Value,
+        Sehir = _sehir.Text,
+        Ilce = _ilce.Text.Trim(),
+        Enlem = (double)_enlem.Value,
+        Boylam = (double)_boylam.Value,
+        OdaSayisi = (int)_oda.Value,
+        BinaYasi = (int)_binaYasi.Value,
+        Esyali = _esyali.Checked,
+        Imarli = _imarli.Checked,
+        KullanimAmaci = string.IsNullOrWhiteSpace(_kullanim.Text) ? "Mağaza" : _kullanim.Text.Trim(),
+        Aciklama = _aciklama.Text ?? ""
+    };
 
     // GİRDİ DOĞRULAMA: hatalı alanın yanında kırmızı simge ve açıklama çıkar.
     private bool Dogrula()

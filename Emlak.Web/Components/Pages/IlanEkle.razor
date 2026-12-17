@@ -1,6 +1,7 @@
 @page "/ilan-ekle"
 @inherits YetkiliSayfa
 @inject IlanServisi Servis
+@inject IlanYazari Yazari
 
 <PageTitle>İlan ekle | Anahtar Emlak</PageTitle>
 
@@ -42,6 +43,15 @@
                     break;
             }
             <div class="tam">
+                <label>Açıklama<DxMemo @bind-Text="form.Aciklama" Rows="6" NullText="İstersen birkaç not yaz (ör. güney cephe, metroya 5 dk), sonra yapay zekâya tamamlat." /></label>
+                <div class="ai-satir">
+                    <DxButton Text="@(yaziliyor ? "Yazılıyor…" : "Yapay zekâ ile yaz")" RenderStyle="ButtonRenderStyle.Secondary"
+                              RenderStyleMode="ButtonRenderStyleMode.Outline" Enabled="@(!yaziliyor && Yazari.Hazir)" Click="AciklamaYaz" />
+                    <span class="ipucu">@(Yazari.Hazir ? "Formdaki bilgilerden ve notlarından açıklama yazar; sonra istediğin gibi düzeltebilirsin." : Yazari.HazirDegilMesaji)</span>
+                </div>
+                @if (aiHata is not null) { <p class="hata" role="alert">@aiHata</p> }
+            </div>
+            <div class="tam">
                 <FotografSecici @ref="secici" @bind-Dosyalar="fotograflar" KaldirinceSil="true" />
             </div>
             <div class="tam">
@@ -63,6 +73,8 @@
     private string tur = "Satılık";
     private IlanFormu form = new();
     private string? hata;
+    private string? aiHata;
+    private bool yaziliyor;
     private Ilan? eklenen;
 
     private HaritaNoktasi? nokta;
@@ -73,6 +85,25 @@
     {
         nokta = n;
         (form.Enlem, form.Boylam, form.Sehir) = (n.Enlem, n.Boylam, n.Il);
+    }
+
+    private async Task AciklamaYaz()
+    {
+        aiHata = null;
+        yaziliyor = true;
+        try
+        {
+            form.Tur = tur == "Satılık" ? IlanTuru.Satilik : IlanTuru.Kiralik;
+            form.Aciklama = await Yazari.AciklamaYazAsync(form);
+        }
+        catch (InvalidOperationException e)
+        {
+            aiHata = e.Message;
+        }
+        finally
+        {
+            yaziliyor = false;
+        }
     }
 
     private void Kaydet()

@@ -108,6 +108,10 @@
                 <DxButton Text="@(adet == 0 ? "Fotoğraf ekle" : "Fotoğrafları düzenle")" RenderStyle="ButtonRenderStyle.Secondary"
                           RenderStyleMode="ButtonRenderStyleMode.Outline" Click="DuzenlemeyiAc" CssClass="foto-duzenle" />
             }
+            @if (!string.IsNullOrWhiteSpace(detay.Aciklama))
+            {
+                <p class="aciklama">@detay.Aciklama</p>
+            }
             <table class="tablo">
                 @foreach (var (ad, deger) in detay.KarsilastirmaBilgileri())
                 {

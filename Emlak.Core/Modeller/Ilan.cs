@@ -8,6 +8,7 @@ public abstract class Ilan : IFavorilenebilir, IKarsilastirilabilir
     protected static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
 
     public const int EnCokFotograf = 8;
+    public const int EnUzunAciklama = 2000;
 
     private readonly List<FiyatKaydi> _fiyatGecmisi = [];
     private readonly List<string> _fotograflar = [];
@@ -62,6 +63,17 @@ public abstract class Ilan : IFavorilenebilir, IKarsilastirilabilir
     }
 
     public void Kapat() => Durum = IlanDurumu.Kapandi;
+
+    /// <summary>İlanın serbest metin açıklaması (elle ya da yapay zekâ ile yazılır).</summary>
+    public string Aciklama { get; private set; } = "";
+
+    public void AciklamaDegistir(string? metin)
+    {
+        var temiz = (metin ?? "").Trim();
+        if (temiz.Length > EnUzunAciklama)
+            throw new ArgumentException($"Açıklama en çok {EnUzunAciklama} karakter olabilir.", nameof(metin));
+        Aciklama = temiz;
+    }
 
     /// <summary>İlanın fotoğraflarının dosya adları; ilki kapak fotoğrafıdır.</summary>
     public IReadOnlyList<string> Fotograflar => _fotograflar;

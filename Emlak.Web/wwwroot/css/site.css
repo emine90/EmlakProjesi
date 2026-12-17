@@ -140,6 +140,9 @@ h3 { margin:24px 0 12px }
 .hata { color:#C2310F; font-weight:600; margin-top:12px }
 .basari { background:#E7F7EF; color:#14613D; padding:14px 16px; border-radius:12px; font-weight:600 }
 .ust-bosluk { margin-top:14px }
+.ai-satir { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:10px }
+.ai-satir .ipucu { margin:0 }
+.aciklama { white-space:pre-line; line-height:1.55; margin:12px 0 }
 .baglanti { background:none; border:0; padding:0; font:inherit; color:var(--mor); text-decoration:underline; cursor:pointer }
 
 @media (max-width:640px) { .filtre { margin-top:-48px } .tr-bolgeler { display:none } .cubuk { border-radius:16px; flex-wrap:wrap } }

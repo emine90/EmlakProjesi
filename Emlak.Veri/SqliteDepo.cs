@@ -20,8 +20,11 @@ public class SqliteDepo : IVeriDeposu
                 Fiyat TEXT NOT NULL, MetreKare REAL NOT NULL, Sehir TEXT NOT NULL, Ilce TEXT NOT NULL,
                 Enlem REAL NOT NULL, Boylam REAL NOT NULL, Durum INTEGER NOT NULL,
                 OdaSayisi INTEGER NOT NULL, BinaYasi INTEGER NOT NULL, Esyali INTEGER NOT NULL,
-                Imarli INTEGER NOT NULL, KullanimAmaci TEXT NOT NULL)
+                Imarli INTEGER NOT NULL, KullanimAmaci TEXT NOT NULL, Aciklama TEXT NOT NULL DEFAULT '')
             """);
+        // Açıklama sütunu sonradan eklendi; eski veritabanlarına bir kez eklenir.
+        if (!Oku("SELECT name FROM pragma_table_info('Ilanlar')", r => r.GetString(0)).Contains("Aciklama"))
+            Calistir("ALTER TABLE Ilanlar ADD COLUMN Aciklama TEXT NOT NULL DEFAULT ''");
         Calistir("""
             CREATE TABLE IF NOT EXISTS Randevular (
                 IlanId INTEGER NOT NULL REFERENCES Ilanlar(Id), Zaman TEXT NOT NULL,
@@ -56,7 +59,7 @@ public class SqliteDepo : IVeriDeposu
 
     public List<Ilan> IlanlariOku() => Oku("""
         SELECT Id, Kategori, Tur, Baslik, Fiyat, MetreKare, Sehir, Ilce, Enlem, Boylam,
-               OdaSayisi, BinaYasi, Esyali, Imarli, KullanimAmaci, Durum FROM Ilanlar ORDER BY Id
+               OdaSayisi, BinaYasi, Esyali, Imarli, KullanimAmaci, Durum, Aciklama FROM Ilanlar ORDER BY Id
         """, r =>
     {
         var ilan = IlanFabrikasi.Olustur(r.GetInt32(0), new IlanFormu
@@ -74,7 +77,8 @@ public class SqliteDepo : IVeriDeposu
             BinaYasi = r.GetInt32(11),
             Esyali = r.GetInt32(12) == 1,
             Imarli = r.GetInt32(13) == 1,
-            KullanimAmaci = r.GetString(14)
+            KullanimAmaci = r.GetString(14),
+            Aciklama = r.GetString(16)
         });
         if (r.GetInt32(15) == (int)IlanDurumu.Kapandi) ilan.Kapat();
         return ilan;
@@ -84,17 +88,18 @@ public class SqliteDepo : IVeriDeposu
     {
         var f = IlanFabrikasi.FormaCevir(ilan);
         Calistir("""
-            INSERT INTO Ilanlar (Id, Kategori, Tur, Baslik, Fiyat, MetreKare, Sehir, Ilce, Enlem, Boylam, Durum, OdaSayisi, BinaYasi, Esyali, Imarli, KullanimAmaci)
-            VALUES ($id, $kategori, $tur, $baslik, $fiyat, $m2, $sehir, $ilce, $enlem, $boylam, $durum, $oda, $yas, $esyali, $imarli, $kullanim)
+            INSERT INTO Ilanlar (Id, Kategori, Tur, Baslik, Fiyat, MetreKare, Sehir, Ilce, Enlem, Boylam, Durum, OdaSayisi, BinaYasi, Esyali, Imarli, KullanimAmaci, Aciklama)
+            VALUES ($id, $kategori, $tur, $baslik, $fiyat, $m2, $sehir, $ilce, $enlem, $boylam, $durum, $oda, $yas, $esyali, $imarli, $kullanim, $aciklama)
             ON CONFLICT (Id) DO UPDATE SET Kategori = excluded.Kategori, Tur = excluded.Tur, Baslik = excluded.Baslik,
                 Fiyat = excluded.Fiyat, MetreKare = excluded.MetreKare, Sehir = excluded.Sehir, Ilce = excluded.Ilce,
                 Enlem = excluded.Enlem, Boylam = excluded.Boylam, Durum = excluded.Durum, OdaSayisi = excluded.OdaSayisi,
-                BinaYasi = excluded.BinaYasi, Esyali = excluded.Esyali, Imarli = excluded.Imarli, KullanimAmaci = excluded.KullanimAmaci
+                BinaYasi = excluded.BinaYasi, Esyali = excluded.Esyali, Imarli = excluded.Imarli, KullanimAmaci = excluded.KullanimAmaci,
+                Aciklama = excluded.Aciklama
             """,
             ("$id", ilan.Id), ("$kategori", f.Kategori), ("$tur", (int)f.Tur), ("$baslik", f.Baslik),
             ("$fiyat", f.Fiyat.ToString(CultureInfo.InvariantCulture)), ("$m2", f.MetreKare), ("$sehir", f.Sehir ?? ""), ("$ilce", f.Ilce),
             ("$enlem", f.Enlem), ("$boylam", f.Boylam), ("$durum", (int)ilan.Durum), ("$oda", f.OdaSayisi), ("$yas", f.BinaYasi),
-            ("$esyali", f.Esyali ? 1 : 0), ("$imarli", f.Imarli ? 1 : 0), ("$kullanim", f.KullanimAmaci ?? ""));
+            ("$esyali", f.Esyali ? 1 : 0), ("$imarli", f.Imarli ? 1 : 0), ("$kullanim", f.KullanimAmaci ?? ""), ("$aciklama", f.Aciklama ?? ""));
     }
 
     public void IlanSil(int ilanId) => Toplu(

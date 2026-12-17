@@ -8,4 +8,7 @@ public sealed class UygulamaServisleri(IlanServisi ilanlar, KullaniciServisi kul
     public IlanServisi Ilanlar { get; } = ilanlar;
     public KullaniciServisi Kullanicilar { get; } = kullanicilar;
     public RandevuServisi Randevular { get; } = new(depo, ilanlar);
+
+    /// <summary>Yapay zekâ ile ilan açıklaması; anahtar ANTHROPIC_API_KEY ortam değişkeninden okunur.</summary>
+    public IlanYazari Yazari { get; } = IlanYazari.Olustur();
 }
