@@ -23,6 +23,7 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         UserLookAndFeel.Default.SetSkinStyle(SkinStyle.WXI);
+        DevExpress.XtraGrid.Localization.GridLocalizer.Active = new TurkceGrid();
         Application.ThreadException += (_, e) => BeklenmeyenHata(e.Exception);
 
         try

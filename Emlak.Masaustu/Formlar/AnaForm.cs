@@ -108,7 +108,7 @@ public class AnaForm : RibbonForm
         Kolon(nameof(IlanSatiri.MetreKare), "m²", 70, "N0");
         Kolon(nameof(IlanSatiri.MetreKareFiyati), "m² fiyatı", 100, "N0");
         Kolon(nameof(IlanSatiri.Ozet), "Özet", 220);
-        var komisyon = Kolon(nameof(IlanSatiri.Komisyon), "Komisyon (TL)", 120, "N0");
+        var komisyon = Kolon(nameof(IlanSatiri.Komisyon), "Komisyon (TL)", 150, "N0");
         komisyon.Summary.Add(SummaryItemType.Sum, nameof(IlanSatiri.Komisyon), "Toplam {0:N0}");
         Kolon(nameof(IlanSatiri.Fotograf), "Foto", 50);
         Kolon(nameof(IlanSatiri.Durum), "Yayın", 80);
