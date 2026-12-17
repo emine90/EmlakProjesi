@@ -13,3 +13,6 @@ obj/
 *.db-wal
 *.db-shm
 Emlak.Web/fotograflar/
+
+# Yerel ayarlar ve API anahtarları (ör. Gemini:ApiKey) GitHub'a gitmesin
+Emlak.Web/appsettings.Development.json
