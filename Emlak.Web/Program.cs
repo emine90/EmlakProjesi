@@ -22,10 +22,11 @@ builder.Services.AddSingleton(s => OrnekVeri.Olustur(s.GetRequiredService<IVeriD
 builder.Services.AddSingleton<RandevuServisi>();
 builder.Services.AddSingleton<KullaniciServisi>();
 
-// Yapay zekâ ile ilan açıklaması. Anahtar: ANTHROPIC_API_KEY ortam değişkeni
-// ya da appsettings.Development.json içinde "Anthropic": { "ApiKey": "..." } (bu dosya git'e gitmez).
+// Yapay zekâ ile ilan açıklaması (Google Gemini, ücretsiz anahtar: aistudio.google.com/apikey).
+// Anahtar: GEMINI_API_KEY ortam değişkeni ya da appsettings.Development.json içinde
+// "Gemini": { "ApiKey": "..." } (bu dosya git'e gitmez).
 builder.Services.AddSingleton(_ => IlanYazari.Olustur(
-    builder.Configuration["Anthropic:ApiKey"], builder.Configuration["Anthropic:Model"]));
+    builder.Configuration["Gemini:ApiKey"], builder.Configuration["Gemini:Model"]));
 
 builder.Services.AddSingleton<FotografDeposu>();
 builder.Services.AddScoped<Oturum>();   // her ziyaretçiye ayrı oturum

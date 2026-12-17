@@ -8,14 +8,16 @@ namespace Emlak.Core.Servisler;
 
 /// <summary>
 /// YAPAY ZEKÂ: ilanın bilgilerinden (oda, m², konum, fiyat...) satışa hazır bir ilan açıklaması yazdırır.
-/// Anthropic'in Claude modelini doğrudan HTTP ile çağırır; ek paket gerekmez.
-/// API anahtarı koda yazılmaz: ortam değişkeninden (ANTHROPIC_API_KEY) ya da ayarlardan okunur.
+/// Google'ın Gemini modelini doğrudan HTTP ile çağırır; ek paket gerekmez.
+/// Ücretsiz anahtar: https://aistudio.google.com/apikey
+/// API anahtarı koda yazılmaz: ortam değişkeninden (GEMINI_API_KEY) ya da ayarlardan okunur.
 /// </summary>
 public sealed class IlanYazari
 {
-    public const string AnahtarDegiskeni = "ANTHROPIC_API_KEY";
-    public const string VarsayilanModel = "claude-sonnet-5-5";
-    private const string Adres = "https://api.anthropic.com/v1/messages";
+    public const string AnahtarDegiskeni = "GEMINI_API_KEY";
+    // "gemini-flash-latest" Google'ın en güncel Flash modelini gösteren takma addır; model adı eskiyince kod bozulmaz.
+    public const string VarsayilanModel = "gemini-flash-latest";
+    private const string Adres = "https://generativelanguage.googleapis.com/v1beta/models/";
     private static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
 
     private const string Talimat = """
@@ -38,11 +40,11 @@ public sealed class IlanYazari
         Model = string.IsNullOrWhiteSpace(model) ? VarsayilanModel : model.Trim();
     }
 
-    /// <summary>Anahtar verilmezse ANTHROPIC_API_KEY ortam değişkenine bakar.</summary>
+    /// <summary>Anahtar verilmezse GEMINI_API_KEY ortam değişkenine bakar.</summary>
     public static IlanYazari Olustur(string? apiAnahtari = null, string? model = null) =>
         new(new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
             string.IsNullOrWhiteSpace(apiAnahtari) ? Environment.GetEnvironmentVariable(AnahtarDegiskeni) : apiAnahtari,
-            string.IsNullOrWhiteSpace(model) ? Environment.GetEnvironmentVariable("ANTHROPIC_MODEL") : model);
+            string.IsNullOrWhiteSpace(model) ? Environment.GetEnvironmentVariable("GEMINI_MODEL") : model);
 
     public string Model { get; }
 
@@ -50,7 +52,7 @@ public sealed class IlanYazari
     public bool Hazir => _anahtar is not null;
 
     public string HazirDegilMesaji =>
-        $"Yapay zekâ kapalı: {AnahtarDegiskeni} ortam değişkenine Anthropic API anahtarını tanımla ve uygulamayı yeniden başlat.";
+        $"Yapay zekâ kapalı: aistudio.google.com/apikey adresinden ücretsiz Gemini anahtarı alıp {AnahtarDegiskeni} ortam değişkenine tanımla ve uygulamayı yeniden başlat.";
 
     /// <summary>Modele gönderilecek ilan bilgileri. Test edilebilsin diye ayrı tutuldu.</summary>
     public static string BilgiMetni(IlanFormu f)
@@ -89,22 +91,21 @@ public sealed class IlanYazari
 
         var govde = new JsonObject
         {
-            ["model"] = Model,
-            ["max_tokens"] = 700,
-            ["system"] = Talimat,
-            ["messages"] = new JsonArray(new JsonObject
+            ["system_instruction"] = new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["text"] = Talimat }) },
+            ["contents"] = new JsonArray(new JsonObject
             {
                 ["role"] = "user",
-                ["content"] = "İlan bilgileri:\n" + BilgiMetni(form)
-            })
+                ["parts"] = new JsonArray(new JsonObject { ["text"] = "İlan bilgileri:\n" + BilgiMetni(form) })
+            }),
+            // Yeni modeller cevaptan önce "düşünme" payı da harcar; sınır bu yüzden geniş tutuldu.
+            ["generationConfig"] = new JsonObject { ["maxOutputTokens"] = 4096, ["temperature"] = 0.8 }
         };
 
-        using var istek = new HttpRequestMessage(HttpMethod.Post, Adres)
+        using var istek = new HttpRequestMessage(HttpMethod.Post, $"{Adres}{Uri.EscapeDataString(Model)}:generateContent")
         {
             Content = new StringContent(govde.ToJsonString(), Encoding.UTF8, "application/json")
         };
-        istek.Headers.Add("x-api-key", _anahtar);
-        istek.Headers.Add("anthropic-version", "2023-06-01");
+        istek.Headers.Add("x-goog-api-key", _anahtar);
         istek.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         HttpResponseMessage yanit;
@@ -126,12 +127,12 @@ public sealed class IlanYazari
         }
     }
 
-    /// <summary>Claude'un JSON cevabından metni çıkarır.</summary>
+    /// <summary>Gemini'nin JSON cevabından metni çıkarır (düşünme parçaları atlanır).</summary>
     public static string Cevapla(string json)
     {
         var kok = JsonNode.Parse(json);
-        var parcalar = kok?["content"]?.AsArray()
-            .Where(p => (string?)p?["type"] == "text")
+        var parcalar = kok?["candidates"]?.AsArray().FirstOrDefault()?["content"]?["parts"]?.AsArray()
+            .Where(p => p?["thought"]?.GetValue<bool>() != true)
             .Select(p => (string?)p?["text"])
             .Where(t => !string.IsNullOrWhiteSpace(t));
         var sonuc = string.Join("\n\n", parcalar ?? []).Trim();
@@ -139,15 +140,17 @@ public sealed class IlanYazari
         return sonuc.Length > Modeller.Ilan.EnUzunAciklama ? sonuc[..Modeller.Ilan.EnUzunAciklama].TrimEnd() : sonuc;
     }
 
-    private static string HataMesaji(int kod, string govde)
+    private string HataMesaji(int kod, string govde)
     {
         string? ayrinti = null;
         try { ayrinti = (string?)JsonNode.Parse(govde)?["error"]?["message"]; } catch (JsonException) { }
+        if (ayrinti?.Contains("API key not valid", StringComparison.OrdinalIgnoreCase) == true) kod = 401;
         return kod switch
         {
-            401 => "API anahtarı geçersiz. ANTHROPIC_API_KEY değerini kontrol et.",
-            403 => "Bu API anahtarının bu modele erişim izni yok.",
-            429 => "Çok sık istek gönderildi ya da kota doldu. Biraz bekleyip tekrar dene.",
+            401 => $"API anahtarı geçersiz. {AnahtarDegiskeni} değerini kontrol et.",
+            403 => "Google bu projeye ücretsiz Gemini erişimi vermiyor. AI Studio'da yeni bir proje/anahtar dene. " + ayrinti,
+            404 => $"'{Model}' modeli bulunamadı. GEMINI_MODEL ortam değişkeniyle başka bir model adı dene.",
+            429 => "Ücretsiz kullanım sınırı doldu. Biraz (ya da yarına kadar) bekleyip tekrar dene.",
             >= 500 => "Yapay zekâ servisi şu an yanıt vermiyor. Biraz sonra tekrar dene.",
             _ => $"Yapay zekâ isteği başarısız oldu ({kod}). {ayrinti}".Trim()
         };

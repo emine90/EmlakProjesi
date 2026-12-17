@@ -85,7 +85,7 @@ Kontrol("Açıklama ilana ve forma geçer", aciklamali.Aciklama == "Güney cephe
 Kontrol("Çok uzun açıklama reddedilir", Firlatir<ArgumentException>(() => aciklamali.AciklamaDegistir(new string('a', Ilan.EnUzunAciklama + 1))));
 var yzBilgi = IlanYazari.BilgiMetni(new IlanFormu { Kategori = "Konut", Sehir = "İstanbul", Ilce = "Kadıköy", MetreKare = 120, OdaSayisi = 3, Aciklama = "metroya 5 dk" });
 Kontrol("Yapay zekâya ilan bilgileri gider", yzBilgi.Contains("Kadıköy / İstanbul") && yzBilgi.Contains("3+1") && yzBilgi.Contains("120 m²") && yzBilgi.Contains("metroya 5 dk"));
-Kontrol("Yapay zekâ cevabı okunur", IlanYazari.Cevapla("""{"content":[{"type":"text","text":" Ferah bir daire. "}]}""") == "Ferah bir daire.");
+Kontrol("Yapay zekâ cevabı okunur", IlanYazari.Cevapla("""{"candidates":[{"content":{"parts":[{"text":"plan","thought":true},{"text":" Ferah bir daire. "}]}}]}""") == "Ferah bir daire.");
 var anahtarsiz = new IlanYazari(new HttpClient(), null);
 Kontrol("Anahtar yoksa yapay zekâ kapalıdır", !anahtarsiz.Hazir && Firlatir<InvalidOperationException>(() => anahtarsiz.AciklamaYazAsync(new IlanFormu()).GetAwaiter().GetResult()));
 Console.WriteLine(hata == 0 ? "\nHepsi geçti." : $"\n{hata} hata var.");
