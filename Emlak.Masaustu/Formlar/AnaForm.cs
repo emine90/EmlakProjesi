@@ -1,3 +1,4 @@
+using System.IO;
 using DevExpress.Data;
 using DevExpress.Utils;
 using DevExpress.XtraBars;
@@ -5,7 +6,10 @@ using DevExpress.XtraBars.Ribbon;
 using DevExpress.XtraEditors;
 using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Views.Grid;
+using DevExpress.XtraReports.UI;
 using Emlak.Core.Modeller;
+using Emlak.Masaustu.Paneller;
+using Emlak.Masaustu.Raporlar;
 using Emlak.Veri;
 
 namespace Emlak.Masaustu.Formlar;
@@ -18,7 +22,15 @@ public class AnaForm : RibbonForm
     private readonly BarStaticItem _durum = new();
     private readonly GridControl _tablo = new() { Dock = DockStyle.Fill };
     private readonly GridView _gorunum;
-    private BarButtonItem _duzenle = null!, _sil = null!, _kapat = null!;
+    private BarButtonItem _duzenle = null!, _sil = null!, _kapat = null!, _randevuIptal = null!,
+        _danismanYap = null!, _musteriYap = null!, _kullaniciSil = null!;
+
+    // Şeritte seçilen sayfaya göre ortada gösterilen içerik.
+    private readonly Panel _icerik = new() { Dock = DockStyle.Fill };
+    private readonly RandevuPaneli _randevuPaneli;
+    private readonly KullaniciPaneli _kullaniciPaneli;
+    private readonly GrafikPaneli _grafikPaneli;
+    private readonly Dictionary<RibbonPage, Control> _sayfaIcerikleri = [];
 
     public AnaForm(Kullanici kullanici, UygulamaServisleri servis)
     {
@@ -26,16 +38,24 @@ public class AnaForm : RibbonForm
         _servis = servis;
         _gorunum = new GridView(_tablo);
         _tablo.MainView = _gorunum;
+        _randevuPaneli = new RandevuPaneli(servis.Randevular) { Dock = DockStyle.Fill };
+        _kullaniciPaneli = new KullaniciPaneli(servis.Kullanicilar) { Dock = DockStyle.Fill };
+        _grafikPaneli = new GrafikPaneli(servis.Ilanlar, servis.Randevular) { Dock = DockStyle.Fill };
+        _randevuPaneli.SecimDegisti += (_, _) => DugmeleriGuncelle();
+        _kullaniciPaneli.SecimDegisti += (_, _) => DugmeleriGuncelle();
 
         Text = "Anahtar Emlak — Yönetim";
         Icon = Gorunum.Ikon();
         Size = new Size(1320, 820);
         StartPosition = FormStartPosition.CenterScreen;
+        WindowState = FormWindowState.Maximized;   // grafikler ve tablolar geniş ekranda rahat okunsun
 
-        SeritiKur();
         TabloyuKur();
-        Controls.Add(_tablo);
+        _icerik.Controls.AddRange([_tablo, _randevuPaneli, _kullaniciPaneli, _grafikPaneli]);
+        SeritiKur();
+        Controls.Add(_icerik);
         Controls.Add(_serit);
+        SayfayiGoster();
         Activated += (_, _) => Yenile();   // web sitesinde yapılan değişiklikler pencereye dönünce görünsün
     }
 
@@ -61,9 +81,53 @@ public class AnaForm : RibbonForm
         gorunum.ItemLinks.Add(Dugme("Excel'e aktar", "exporttoxlsx", (_, _) => ExceleAktar()));
         ilanlar.Groups.AddRange([islemler, gorunum]);
         _serit.Pages.Add(ilanlar);
+        _sayfaIcerikleri[ilanlar] = _tablo;
 
-        // Yetkisi olmayan işlemler pasif görünür (danışman silemez, yayından kaldıramaz).
-        _sil.Enabled = _kapat.Enabled = _kullanici.PaneliGorebilir;
+        // Randevular: telefonla gelen talepler için randevu açma ve iptal.
+        var randevular = new RibbonPage("Randevular");
+        var randevuIslem = new RibbonPageGroup("Randevu işlemleri") { AllowTextClipping = false };
+        randevuIslem.ItemLinks.Add(Dugme("Yeni randevu", "add", (_, _) => YeniRandevu()));
+        _randevuIptal = Dugme("İptal et", "cancel", (_, _) => RandevuIptal());
+        randevuIslem.ItemLinks.Add(_randevuIptal);
+        var randevuRapor = new RibbonPageGroup("Rapor") { AllowTextClipping = false };
+        randevuRapor.ItemLinks.Add(Dugme("Randevu raporu", "preview", (_, _) => RaporGoster(RandevuRaporuHazirla())));
+        randevuRapor.ItemLinks.Add(Dugme("PDF olarak kaydet", "exporttopdf", (_, _) => PdfKaydet(RandevuRaporuHazirla(), "Randevular")));
+        randevular.Groups.AddRange([randevuIslem, randevuRapor]);
+        _serit.Pages.Add(randevular);
+        _sayfaIcerikleri[randevular] = _randevuPaneli;
+
+        // Kullanıcılar: yalnızca yönetici hesap açar, rol değiştirir, siler.
+        if (_kullanici.PaneliGorebilir)
+        {
+            var kullanicilar = new RibbonPage("Kullanıcılar");
+            var hesap = new RibbonPageGroup("Hesap işlemleri") { AllowTextClipping = false };
+            hesap.ItemLinks.Add(Dugme("Yeni kullanıcı", "newcontact", (_, _) => YeniKullanici()));
+            _danismanYap = Dugme("Danışman yap", "customer", (_, _) => RolVer("Danışman"));
+            _musteriYap = Dugme("Müşteri yap", "usergroup", (_, _) => RolVer("Müşteri"));
+            _kullaniciSil = Dugme("Hesabı sil", "delete", (_, _) => KullaniciSil());
+            hesap.ItemLinks.AddRange([_danismanYap, _musteriYap, _kullaniciSil]);
+            kullanicilar.Groups.Add(hesap);
+            _serit.Pages.Add(kullanicilar);
+            _sayfaIcerikleri[kullanicilar] = _kullaniciPaneli;
+        }
+        else
+        {
+            _danismanYap = _musteriYap = _kullaniciSil = new BarButtonItem();   // görünmez, yalnızca boş kalmasın diye
+        }
+
+        // Raporlar ve grafikler: DevExpress XtraReports ve ChartControl.
+        var raporlar = new RibbonPage("Raporlar ve grafikler");
+        var ilanRapor = new RibbonPageGroup("İlan raporu") { AllowTextClipping = false };
+        ilanRapor.ItemLinks.Add(Dugme("Önizle ve yazdır", "preview", (_, _) => RaporGoster(IlanRaporuHazirla())));
+        ilanRapor.ItemLinks.Add(Dugme("PDF olarak kaydet", "exporttopdf", (_, _) => PdfKaydet(IlanRaporuHazirla(), "Ilanlar")));
+        var grafik = new RibbonPageGroup("Grafikler") { AllowTextClipping = false };
+        grafik.ItemLinks.Add(Dugme("Grafikleri yenile", "chart", (_, _) => Yenile()));
+        raporlar.Groups.AddRange([ilanRapor, grafik]);
+        _serit.Pages.Add(raporlar);
+        _sayfaIcerikleri[raporlar] = _grafikPaneli;
+
+        _serit.SelectedPageChanged += (_, _) => SayfayiGoster();
+
 
         var durumCubugu = new RibbonStatusBar { Ribbon = _serit };
         durumCubugu.ItemLinks.Add(_durum);
@@ -149,6 +213,9 @@ public class AnaForm : RibbonForm
             int satir = _gorunum.LocateByValue(nameof(IlanSatiri.No), secili.Value);
             if (satir >= 0) _gorunum.FocusedRowHandle = satir;
         }
+        _randevuPaneli.Yenile();
+        if (_kullanici.PaneliGorebilir) _kullaniciPaneli.Yenile();
+        _grafikPaneli.Yenile();
         var tumu = _servis.Ilanlar.Tumu;
         _durum.Caption = $"{tumu.Count(i => i.Durum == IlanDurumu.Yayinda)} yayında · {tumu.Count(i => i.Durum == IlanDurumu.Kapandi)} kapalı";
         DugmeleriGuncelle();
@@ -162,6 +229,94 @@ public class AnaForm : RibbonForm
         _duzenle.Enabled = ilan is not null;
         _sil.Enabled = ilan is not null && _kullanici.PaneliGorebilir;
         _kapat.Enabled = ilan is { Durum: IlanDurumu.Yayinda } && _kullanici.PaneliGorebilir;
+        _randevuIptal.Enabled = _randevuPaneli.Secili is { Yaklasan: true };
+        var hesap = _kullaniciPaneli.Secili?.Kullanici;
+        bool degistirilebilir = hesap is not null && hesap is not Yonetici;   // yönetici hesabına dokunulmaz
+        _danismanYap.Enabled = degistirilebilir && hesap is not Danisman;
+        _musteriYap.Enabled = degistirilebilir && hesap is Danisman;
+        _kullaniciSil.Enabled = degistirilebilir;
+    }
+
+    private void SayfayiGoster()
+    {
+        var goster = _serit.SelectedPage is { } sayfa && _sayfaIcerikleri.TryGetValue(sayfa, out var c) ? c : _tablo;
+        foreach (Control c2 in _icerik.Controls) c2.Visible = c2 == goster;
+    }
+
+    // ---------- Randevular ----------
+    private void YeniRandevu()
+    {
+        using var form = new RandevuFormu(_servis.Ilanlar, _servis.Randevular, Secili);
+        if (form.ShowDialog(this) == DialogResult.OK) Yenile();
+    }
+
+    private void RandevuIptal()
+    {
+        if (_randevuPaneli.Secili is not { } r) return;
+        if (Sor($"{r.AdSoyad} adlı kişinin {r.Zaman:dd.MM.yyyy HH:mm} randevusu iptal edilsin mi?\n\nİlan: {r.Ilan}",
+                "Randevuyu iptal et", MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        Dene(() => _servis.Randevular.Iptal(_kullanici, r.Randevu));
+    }
+
+    // ---------- Kullanıcılar ----------
+    private void YeniKullanici()
+    {
+        using var form = new KullaniciFormu(_kullanici, _servis.Kullanicilar);
+        if (form.ShowDialog(this) == DialogResult.OK) Yenile();
+    }
+
+    private void RolVer(string rol)
+    {
+        if (_kullaniciPaneli.Secili is not { } k) return;
+        if (Sor($"{k.AdSoyad} ({k.Eposta}) artık {rol} olsun mu?", "Rol değiştir") != DialogResult.Yes) return;
+        Dene(() => _servis.Kullanicilar.RolDegistir(_kullanici, k.No, rol));
+    }
+
+    private void KullaniciSil()
+    {
+        if (_kullaniciPaneli.Secili is not { } k) return;
+        if (Sor($"{k.AdSoyad} ({k.Eposta}) hesabı kalıcı olarak silinsin mi?\n\nFavorileri de silinir. Bu işlem geri alınamaz.",
+                "Hesabı sil", MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        Dene(() => _servis.Kullanicilar.Sil(_kullanici, k.No));
+    }
+
+    // ---------- Raporlar (DevExpress XtraReports) ----------
+    // Rapor, tabloda o an görünen satırlardan hazırlanır: arama ya da süzme yapıldıysa rapora da yansır.
+    private XtraReport IlanRaporuHazirla()
+    {
+        var satirlar = Enumerable.Range(0, _gorunum.DataRowCount).Select(i => _gorunum.GetRow(i)).OfType<IlanSatiri>()
+            .OrderBy(s => s.Sehir).ThenBy(s => s.Fiyat).ToList();
+        return new IlanRaporu().Hazirla(satirlar, _kullanici.AdSoyad);
+    }
+
+    private XtraReport RandevuRaporuHazirla() =>
+        new RandevuRaporu().Hazirla(_randevuPaneli.GorunenSatirlar().OrderBy(s => s.Zaman).ToList(), _kullanici.AdSoyad);
+
+    private void RaporGoster(XtraReport rapor)
+    {
+        using var arac = new ReportPrintTool(rapor);
+        arac.ShowRibbonPreviewDialog();   // önizleme penceresinden yazdırılabilir, PDF/Excel/Word'e aktarılabilir
+    }
+
+    private void PdfKaydet(XtraReport rapor, string ad)
+    {
+        using var kaydet = new SaveFileDialog
+        {
+            Filter = "PDF dosyası (*.pdf)|*.pdf",
+            FileName = $"{ad}_{DateTime.Now:yyyy-MM-dd}.pdf"
+        };
+        if (kaydet.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            rapor.ExportToPdf(kaydet.FileName);
+            if (Sor("PDF kaydedildi. Şimdi açılsın mı?", "PDF olarak kaydet", MessageBoxIcon.Information) == DialogResult.Yes)
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(kaydet.FileName) { UseShellExecute = true });
+        }
+        catch (IOException e)
+        {
+            XtraMessageBox.Show(this, $"Dosya kaydedilemedi. PDF başka bir programda açıksa kapatıp tekrar dene.\n\n{e.Message}",
+                "PDF olarak kaydet", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void YeniIlan()
