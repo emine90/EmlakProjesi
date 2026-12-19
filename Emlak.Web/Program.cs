@@ -1,5 +1,6 @@
 using System.Globalization;
 using Emlak.Core.Servisler;
+using Emlak.Core.YapayZeka;
 using Emlak.Veri;
 using Emlak.Web;
 using Emlak.Web.Components;
@@ -22,11 +23,12 @@ builder.Services.AddSingleton(s => OrnekVeri.Olustur(s.GetRequiredService<IVeriD
 builder.Services.AddSingleton<RandevuServisi>();
 builder.Services.AddSingleton<KullaniciServisi>();
 
-// Yapay zekâ ile ilan açıklaması (Google Gemini, ücretsiz anahtar: aistudio.google.com/apikey).
+// Yapay zekâ (Google Gemini, ücretsiz anahtar: aistudio.google.com/apikey): ilan açıklaması ve doğal dilde arama.
 // Anahtar: GEMINI_API_KEY ortam değişkeni ya da appsettings.Development.json içinde
 // "Gemini": { "ApiKey": "..." } (bu dosya git'e gitmez).
-builder.Services.AddSingleton(_ => IlanYazari.Olustur(
+builder.Services.AddSingleton(_ => EmlakAsistani.Olustur(
     builder.Configuration["Gemini:ApiKey"], builder.Configuration["Gemini:Model"]));
+builder.Services.AddSingleton(s => s.GetRequiredService<EmlakAsistani>().AciklamaYazari);
 
 builder.Services.AddSingleton<FotografDeposu>();
 builder.Services.AddScoped<Oturum>();   // her ziyaretçiye ayrı oturum

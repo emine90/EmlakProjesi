@@ -1,5 +1,6 @@
 using Emlak.Core.Modeller;
 using Emlak.Core.Servisler;
+using Emlak.Core.YapayZeka;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 var servis = OrnekVeri.Olustur(new BellekDeposu());
@@ -88,5 +89,32 @@ Kontrol("Yapay zekâya ilan bilgileri gider", yzBilgi.Contains("Kadıköy / İst
 Kontrol("Yapay zekâ cevabı okunur", IlanYazari.Cevapla("""{"candidates":[{"content":{"parts":[{"text":"plan","thought":true},{"text":" Ferah bir daire. "}]}}]}""") == "Ferah bir daire.");
 var anahtarsiz = new IlanYazari(new HttpClient(), null);
 Kontrol("Anahtar yoksa yapay zekâ kapalıdır", !anahtarsiz.Hazir && Firlatir<InvalidOperationException>(() => anahtarsiz.AciklamaYazAsync(new IlanFormu()).GetAwaiter().GetResult()));
+
+// ---------- Yapay zekâ: internete çıkmadan, modelin cevabını okuyan kodu sınar ----------
+var yz = new EmlakAsistani(new GeminiIstemcisi(new HttpClient(), null));
+var arama = yz.Arama.Cozumle("```json\n" + """{"kategori":"Konut","tur":"satılık","sehir":"istanbul","enAzFiyat":5000000,"enCokFiyat":2000000,"enAzOda":3,"arama":"Kadıköy"}""" + "\n```", "");
+Kontrol("Akıllı arama: cevap filtreye çevrilir", arama.Filtre is { Kategori: "Konut", Tur: IlanTuru.Satilik, Sehir: "İstanbul", EnAzOda: 3, Arama: "Kadıköy" });
+Kontrol("Akıllı arama: ters fiyat aralığı düzeltilir", arama.Filtre.EnAzFiyat == 2_000_000 && arama.Filtre.EnCokFiyat == 5_000_000);
+var uydurma = yz.Arama.Cozumle("""{"kategori":"Villa","sehir":"Atlantis","tur":"Takas","enCokFiyat":-5}""", "");
+Kontrol("Akıllı arama: bilinmeyen şehir ve kategori atılır", uydurma.Filtre is { Kategori: null, Sehir: null, Tur: null, EnCokFiyat: null });
+Kontrol("Akıllı arama: 'İşyeri' İş Yeri olur", yz.Arama.Cozumle("""{"kategori":"İşyeri"}""", "").Filtre.Kategori == "İş Yeri");
+Kontrol("Akıllı arama: bozuk cevap anlaşılır hata verir", Firlatir<InvalidOperationException>(() => yz.Arama.Cozumle("bu json değil", "")));
+Kontrol("Akıllı arama: özet okunur", AkilliArama.Ozetle(arama.Filtre).StartsWith("İstanbul · Konut · Satılık"));
+Kontrol("Akıllı arama: filtre aramada çalışır", servis.Ara(new IlanFiltresi { Sehir = "Malatya", Kategori = "Konut" }).All(i => i.Sehir == "Malatya" && i is Konut));
+
+Konut Ev(int id, string sehir, decimal fiyat) => new(id, $"Ev {id}", IlanTuru.Satilik, fiyat, 100, sehir, "Merkez", 38, 38, 3, 5, false);
+var evler = new List<Ilan> { Ev(101, "Van", 1_000_000), Ev(102, "Van", 1_200_000), Ev(103, "Van", 1_400_000), Ev(104, "Muş", 9_000_000) };
+var pahali = PiyasaKarsilastirmasi.Hesapla(Ev(105, "Van", 2_000_000), evler);
+Kontrol("Fiyat analizi: aynı şehrin benzerleriyle karşılaştırır", pahali is { Kapsam: "Van", BenzerSayisi: 3, OrtalamaMetreKareFiyati: 12_000, Seviye: FiyatSeviyesi.Yuksek });
+Kontrol("Fiyat analizi: benzer azsa Türkiye geneline bakar", PiyasaKarsilastirmasi.Hesapla(Ev(106, "Muş", 1_000_000), evler) is { Kapsam: "Türkiye geneli", BenzerSayisi: 4 });
+Kontrol("Fiyat analizi: ucuz ilan uygun çıkar", PiyasaKarsilastirmasi.Hesapla(Ev(107, "Van", 900_000), evler).Seviye == FiyatSeviyesi.Uygun);
+Kontrol("Fiyat yorumuna hesaplanan sayılar gider", yz.FiyatYorumcusu.MesajOlustur(new(evler[0], pahali)).Contains("12.000"));
+
+var randevu = Randevu.Yukle(evler[0], "Zeynep Kaya", "05551112233", new DateTime(2027, 1, 5, 14, 0, 0));
+Kontrol("Müşteri mesajı: ad modele gitmez", !yz.MesajYazari.MesajOlustur(randevu).Contains("Zeynep"));
+Kontrol("Müşteri mesajı: ad bizim tarafta yerine konur", yz.MesajYazari.Cozumle("Merhaba [AD], yarın görüşmek üzere. Anahtar Emlak", randevu).StartsWith("Merhaba Zeynep,"));
+var portfoy = yz.Portfoy.MesajOlustur(new("Özetle", servis.Tumu, [randevu]));
+Kontrol("Portföy asistanına ilanlar gider, kişisel bilgi gitmez", portfoy.Contains(servis.Tumu[0].Baslik) && !portfoy.Contains("Zeynep") && !portfoy.Contains("0555"));
+Kontrol("Anahtar yoksa asistan istek göndermez", Firlatir<InvalidOperationException>(() => yz.Portfoy.CalistirAsync(new("Özetle", servis.Tumu, [])).GetAwaiter().GetResult()));
 Console.WriteLine(hata == 0 ? "\nHepsi geçti." : $"\n{hata} hata var.");
 return hata;

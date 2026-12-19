@@ -3,6 +3,7 @@
 @inject IlanServisi Servis
 @inject RandevuServisi Randevular
 @inject FotografDeposu Fotograflar
+@inject EmlakAsistani Asistan
 
 <PageTitle>Anahtar Emlak</PageTitle>
 
@@ -13,6 +14,16 @@
         <h1>Hayalindeki evi <em>haritada</em> bul.</h1>
         <DxTextBox @bind-Text="arama" BindValueMode="BindValueMode.OnInput" NullText="Semt, şehir veya ilan ara"
                    ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" CssClass="arama" />
+        @* YAPAY ZEKÂ İLE ARAMA: cümleyi filtrelere çevirir, filtreler aşağıda görünür ve elle değiştirilebilir. *@
+        <form class="ai-arama" @onsubmit="AkilliAra" @onsubmit:preventDefault>
+            <DxTextBox @bind-Text="aiCumle" NullText="Ya da cümleyle anlat: Malatya'da 7 milyon altı satılık ev" CssClass="arama"
+                       ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!aiCalisiyor)" />
+            <DxButton Text="@(aiCalisiyor ? "Anlıyor…" : "✨ Yapay zekâ ile ara")" SubmitFormOnClick="true"
+                      RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!aiCalisiyor && Asistan.Hazir)" />
+        </form>
+        @if (aiOzet is not null) { <p class="ai-not" role="status">Yapay zekâ şöyle anladı: <strong>@aiOzet</strong></p> }
+        @if (aiHata is not null) { <p class="ai-not hata" role="alert">@aiHata</p> }
+        @if (!Asistan.Hazir) { <p class="ai-not">Yapay zekâ ile arama için sunucuda Gemini anahtarı tanımlı olmalı.</p> }
     </div>
 </section>
 
@@ -118,6 +129,12 @@
                     <tr><th scope="row">@ad</th><td>@deger</td></tr>
                 }
                 <tr><th scope="row">Komisyon</th><td>@Para(detay.KomisyonHesapla())</td></tr>
+                @{ var piyasa = PiyasaKarsilastirmasi.Hesapla(detay, Servis.Tumu); }
+                @if (piyasa.BenzerSayisi > 0)
+                {
+                    <tr><th scope="row">m² fiyatı</th><td>@Para(piyasa.IlanMetreKareFiyati) · @piyasa.SeviyeYazisi
+                        (@piyasa.Kapsam ortalaması @Para(piyasa.OrtalamaMetreKareFiyati), @piyasa.BenzerSayisi benzer ilan)</td></tr>
+                }
             </table>
             @if (detay.Tur == IlanTuru.Satilik)
             {
@@ -181,7 +198,12 @@
 @code {
     // Filtreler
     private string? arama, kategori, tur, sehir;
-    private decimal? enCokFiyat;
+    private decimal? enCokFiyat, enAzFiyat;
+    private double? enAzMetreKare;
+
+    // Yapay zekâ ile arama
+    private string? aiCumle, aiOzet, aiHata;
+    private bool aiCalisiyor;
     private int? enAzOda;
     private readonly string[] kategoriler = ["Konut", "Arsa", "İş Yeri"];
     private readonly string[] turler = ["Satılık", "Kiralık"];
@@ -226,13 +248,42 @@
         Sehir = sehir,
         Tur = tur switch { "Satılık" => IlanTuru.Satilik, "Kiralık" => IlanTuru.Kiralik, _ => null },
         EnCokFiyat = enCokFiyat,
+        EnAzFiyat = enAzFiyat,
+        EnAzMetreKare = enAzMetreKare,
         EnAzOda = enAzOda
     });
+
+    // YAPAY ZEKÂ: cümle filtreye çevrilir, filtreler formdaki kutulara yazılır; arama yine bizim veritabanımızda yapılır.
+    private async Task AkilliAra()
+    {
+        if (string.IsNullOrWhiteSpace(aiCumle) || aiCalisiyor) return;
+        aiCalisiyor = true;
+        aiHata = aiOzet = null;
+        try
+        {
+            var s = await Asistan.Arama.CalistirAsync(aiCumle);
+            var f = s.Filtre;
+            (arama, kategori, sehir) = (f.Arama, f.Kategori, f.Sehir);
+            tur = f.Tur switch { IlanTuru.Satilik => "Satılık", IlanTuru.Kiralik => "Kiralık", _ => null };
+            (enAzFiyat, enCokFiyat, enAzMetreKare, enAzOda) = (f.EnAzFiyat, f.EnCokFiyat, f.EnAzMetreKare, f.EnAzOda);
+            aiOzet = s.Ozet;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            aiHata = e.Message;
+        }
+        finally
+        {
+            aiCalisiyor = false;
+        }
+    }
 
     private void Temizle()
     {
         arama = kategori = tur = sehir = null;
-        enCokFiyat = null;
+        aiCumle = aiOzet = aiHata = null;
+        enCokFiyat = enAzFiyat = null;
+        enAzMetreKare = null;
         enAzOda = null;
     }
 

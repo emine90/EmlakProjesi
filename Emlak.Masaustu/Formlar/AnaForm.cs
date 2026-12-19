@@ -8,6 +8,8 @@ using DevExpress.XtraGrid;
 using DevExpress.XtraGrid.Views.Grid;
 using DevExpress.XtraReports.UI;
 using Emlak.Core.Modeller;
+using Emlak.Core.YapayZeka;
+using Emlak.Masaustu.Asistan;
 using Emlak.Masaustu.Paneller;
 using Emlak.Masaustu.Raporlar;
 using Emlak.Veri;
@@ -23,7 +25,14 @@ public class AnaForm : RibbonForm
     private readonly GridControl _tablo = new() { Dock = DockStyle.Fill };
     private readonly GridView _gorunum;
     private BarButtonItem _duzenle = null!, _sil = null!, _kapat = null!, _randevuIptal = null!,
-        _danismanYap = null!, _musteriYap = null!, _kullaniciSil = null!;
+        _danismanYap = null!, _musteriYap = null!, _kullaniciSil = null!, _fiyatAnalizi = null!, _mesajYaz = null!;
+
+    // Yapay zekâ ile arama yapıldıysa tablo bu filtreyle süzülür; üstteki şerit neyin arandığını gösterir.
+    private AkilliAramaSonucu? _aiFiltre;
+    private readonly Panel _ilanSayfasi = new() { Dock = DockStyle.Fill };
+    private readonly PanelControl _aiSerit = new() { Dock = DockStyle.Top, Height = 44, Visible = false };
+    private readonly LabelControl _aiYazi = new() { Dock = DockStyle.Fill, AutoSizeMode = LabelAutoSizeMode.None, AllowHtmlString = true };
+    private readonly AsistanPaneli _asistanPaneli;
 
     // Şeritte seçilen sayfaya göre ortada gösterilen içerik.
     private readonly Panel _icerik = new() { Dock = DockStyle.Fill };
@@ -41,6 +50,7 @@ public class AnaForm : RibbonForm
         _randevuPaneli = new RandevuPaneli(servis.Randevular) { Dock = DockStyle.Fill };
         _kullaniciPaneli = new KullaniciPaneli(servis.Kullanicilar) { Dock = DockStyle.Fill };
         _grafikPaneli = new GrafikPaneli(servis.Ilanlar, servis.Randevular) { Dock = DockStyle.Fill };
+        _asistanPaneli = new AsistanPaneli(servis.Asistan.Portfoy, servis.Ilanlar, servis.Randevular) { Dock = DockStyle.Fill };
         _randevuPaneli.SecimDegisti += (_, _) => DugmeleriGuncelle();
         _kullaniciPaneli.SecimDegisti += (_, _) => DugmeleriGuncelle();
 
@@ -51,7 +61,10 @@ public class AnaForm : RibbonForm
         WindowState = FormWindowState.Maximized;   // grafikler ve tablolar geniş ekranda rahat okunsun
 
         TabloyuKur();
-        _icerik.Controls.AddRange([_tablo, _randevuPaneli, _kullaniciPaneli, _grafikPaneli]);
+        AiSeridiniKur();
+        _ilanSayfasi.Controls.AddRange([_tablo, _aiSerit]);
+        _tablo.BringToFront();
+        _icerik.Controls.AddRange([_ilanSayfasi, _randevuPaneli, _kullaniciPaneli, _grafikPaneli, _asistanPaneli]);
         SeritiKur();
         Controls.Add(_icerik);
         Controls.Add(_serit);
@@ -79,16 +92,21 @@ public class AnaForm : RibbonForm
         var gorunum = new RibbonPageGroup("Görünüm") { AllowTextClipping = false };
         gorunum.ItemLinks.Add(Dugme("Yenile", "refresh", (_, _) => Yenile()));
         gorunum.ItemLinks.Add(Dugme("Excel'e aktar", "exporttoxlsx", (_, _) => ExceleAktar()));
-        ilanlar.Groups.AddRange([islemler, gorunum]);
+        var ilanYz = new RibbonPageGroup("Yapay zekâ") { AllowTextClipping = false };
+        ilanYz.ItemLinks.Add(Dugme("Yapay zekâ ile ara", "wizard", (_, _) => AkilliAra()));
+        _fiyatAnalizi = Dugme("Fiyat analizi", "currency", (_, _) => FiyatAnalizi());
+        ilanYz.ItemLinks.Add(_fiyatAnalizi);
+        ilanlar.Groups.AddRange([islemler, ilanYz, gorunum]);
         _serit.Pages.Add(ilanlar);
-        _sayfaIcerikleri[ilanlar] = _tablo;
+        _sayfaIcerikleri[ilanlar] = _ilanSayfasi;
 
         // Randevular: telefonla gelen talepler için randevu açma ve iptal.
         var randevular = new RibbonPage("Randevular");
         var randevuIslem = new RibbonPageGroup("Randevu işlemleri") { AllowTextClipping = false };
         randevuIslem.ItemLinks.Add(Dugme("Yeni randevu", "add", (_, _) => YeniRandevu()));
         _randevuIptal = Dugme("İptal et", "cancel", (_, _) => RandevuIptal());
-        randevuIslem.ItemLinks.Add(_randevuIptal);
+        _mesajYaz = Dugme("Müşteriye mesaj yaz", "mail", (_, _) => MusteriyeMesaj());
+        randevuIslem.ItemLinks.AddRange([_randevuIptal, _mesajYaz]);
         var randevuRapor = new RibbonPageGroup("Rapor") { AllowTextClipping = false };
         randevuRapor.ItemLinks.Add(Dugme("Randevu raporu", "preview", (_, _) => RaporGoster(RandevuRaporuHazirla())));
         randevuRapor.ItemLinks.Add(Dugme("PDF olarak kaydet", "exporttopdf", (_, _) => PdfKaydet(RandevuRaporuHazirla(), "Randevular")));
@@ -125,6 +143,14 @@ public class AnaForm : RibbonForm
         raporlar.Groups.AddRange([ilanRapor, grafik]);
         _serit.Pages.Add(raporlar);
         _sayfaIcerikleri[raporlar] = _grafikPaneli;
+
+        // Yapay zekâ asistanı: ofisin verileri hakkında soru-cevap.
+        var asistan = new RibbonPage("Yapay zekâ asistanı");
+        var asistanGrup = new RibbonPageGroup("Asistan") { AllowTextClipping = false };
+        asistanGrup.ItemLinks.Add(Dugme("Verilerimle ilgili soru sor", "question", (_, _) => _asistanPaneli.Focus()));
+        asistan.Groups.Add(asistanGrup);
+        _serit.Pages.Add(asistan);
+        _sayfaIcerikleri[asistan] = _asistanPaneli;
 
         _serit.SelectedPageChanged += (_, _) => SayfayiGoster();
 
@@ -207,7 +233,8 @@ public class AnaForm : RibbonForm
     private void Yenile()
     {
         int? secili = Secili?.Id;
-        _tablo.DataSource = _servis.Ilanlar.Tumu.Select(i => new IlanSatiri(i)).ToList();
+        var ilanlar = _aiFiltre is { } yz ? _servis.Ilanlar.Ara(yz.Filtre) : _servis.Ilanlar.Tumu;
+        _tablo.DataSource = ilanlar.Select(i => new IlanSatiri(i)).ToList();
         if (secili is not null)
         {
             int satir = _gorunum.LocateByValue(nameof(IlanSatiri.No), secili.Value);
@@ -230,6 +257,8 @@ public class AnaForm : RibbonForm
         _sil.Enabled = ilan is not null && _kullanici.PaneliGorebilir;
         _kapat.Enabled = ilan is { Durum: IlanDurumu.Yayinda } && _kullanici.PaneliGorebilir;
         _randevuIptal.Enabled = _randevuPaneli.Secili is { Yaklasan: true };
+        _mesajYaz.Enabled = _randevuPaneli.Secili is { Yaklasan: true };
+        _fiyatAnalizi.Enabled = ilan is not null;
         var hesap = _kullaniciPaneli.Secili?.Kullanici;
         bool degistirilebilir = hesap is not null && hesap is not Yonetici;   // yönetici hesabına dokunulmaz
         _danismanYap.Enabled = degistirilebilir && hesap is not Danisman;
@@ -239,8 +268,62 @@ public class AnaForm : RibbonForm
 
     private void SayfayiGoster()
     {
-        var goster = _serit.SelectedPage is { } sayfa && _sayfaIcerikleri.TryGetValue(sayfa, out var c) ? c : _tablo;
+        var goster = _serit.SelectedPage is { } sayfa && _sayfaIcerikleri.TryGetValue(sayfa, out var c) ? c : _ilanSayfasi;
         foreach (Control c2 in _icerik.Controls) c2.Visible = c2 == goster;
+    }
+
+    // ---------- Yapay zekâ ----------
+    private void AiSeridiniKur()
+    {
+        _aiSerit.Appearance.BackColor = Color.FromArgb(240, 238, 255);
+        _aiSerit.Appearance.Options.UseBackColor = true;
+        _aiSerit.BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder;
+        _aiSerit.Padding = new Padding(16, 8, 16, 8);
+        _aiYazi.Appearance.Font = new Font("Segoe UI", 10.5f);
+        _aiYazi.Appearance.ForeColor = Gorunum.Lacivert;
+        _aiYazi.Appearance.Options.UseFont = _aiYazi.Appearance.Options.UseForeColor = true;
+        var temizle = new SimpleButton { Text = "Filtreyi kaldır", Dock = DockStyle.Right, Width = 130 };
+        temizle.ImageOptions.ImageUri.Uri = "clearfilter";
+        temizle.Click += (_, _) =>
+        {
+            _aiFiltre = null;
+            _aiSerit.Visible = false;
+            Yenile();
+        };
+        _aiSerit.Controls.AddRange([_aiYazi, temizle]);
+        _aiYazi.BringToFront();
+    }
+
+    private bool YapayZekaHazir()
+    {
+        if (_servis.Asistan.Hazir) return true;
+        XtraMessageBox.Show(this, _servis.Asistan.HazirDegilMesaji, "Yapay zekâ kapalı", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return false;
+    }
+
+    private void AkilliAra()
+    {
+        if (!YapayZekaHazir()) return;
+        using var form = new AkilliAramaFormu(_servis.Asistan.Arama);
+        if (form.ShowDialog(this) != DialogResult.OK || form.Sonuc is not { } sonuc) return;
+        _aiFiltre = sonuc;
+        Yenile();
+        _aiYazi.Text = $"<b>Yapay zekâ ile arama:</b> {System.Net.WebUtility.HtmlEncode(sonuc.Ozet)}   ·   {_gorunum.DataRowCount} yayındaki ilan bulundu";
+        _aiSerit.Visible = true;
+    }
+
+    private void FiyatAnalizi()
+    {
+        if (Secili is not { } ilan || !YapayZekaHazir()) return;
+        using var form = new FiyatAnaliziFormu(_servis.Asistan.FiyatYorumcusu, ilan, _servis.Ilanlar.Tumu);
+        form.ShowDialog(this);
+    }
+
+    private void MusteriyeMesaj()
+    {
+        if (_randevuPaneli.Secili is not { } r || !YapayZekaHazir()) return;
+        using var form = new MusteriMesajiFormu(_servis.Asistan.MesajYazari, r.Randevu);
+        form.ShowDialog(this);
     }
 
     // ---------- Randevular ----------

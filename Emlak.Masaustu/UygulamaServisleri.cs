@@ -1,4 +1,5 @@
 using Emlak.Core.Servisler;
+using Emlak.Core.YapayZeka;
 
 namespace Emlak.Masaustu;
 
@@ -9,6 +10,9 @@ public sealed class UygulamaServisleri(IlanServisi ilanlar, KullaniciServisi kul
     public KullaniciServisi Kullanicilar { get; } = kullanicilar;
     public RandevuServisi Randevular { get; } = new(depo, ilanlar);
 
-    /// <summary>Yapay zekâ ile ilan açıklaması; anahtar GEMINI_API_KEY ortam değişkeninden okunur.</summary>
-    public IlanYazari Yazari { get; } = IlanYazari.Olustur();
+    /// <summary>Tüm yapay zekâ özellikleri; anahtar GEMINI_API_KEY ortam değişkeninden okunur.</summary>
+    public EmlakAsistani Asistan { get; } = EmlakAsistani.Olustur();
+
+    /// <summary>Yapay zekâ ile ilan açıklaması (asistanla aynı bağlantıyı kullanır).</summary>
+    public IlanYazari Yazari => Asistan.AciklamaYazari;
 }
