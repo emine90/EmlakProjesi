@@ -14,7 +14,7 @@ Masaüstünde eklenen bir ilan, web sitesinde de hemen görünür.
 ### Masaüstü uygulaması (`Emlak.Masaustu`)
 - Rol tabanlı giriş (yalnızca danışman ve yönetici girebilir)
 - **İlanlar:** DevExpress GridControl ile listeleme, arama, gruplama ve alt toplamlar; ekleme, düzenleme, yayından kaldırma, silme; Excel'e aktarma
-- **Yapay zekâ ile ilan açıklaması:** Google Gemini, formdaki bilgilerden açıklama yazar
+- **Yapay zekâ (Google Gemini):** ilan açıklaması yazma, doğal dilde arama, fiyat analizi, portföy asistanı (soru-cevap), müşteriye randevu hatırlatma mesajı
 - **Randevular:** listeleme, boş saatlerden yeni randevu, iptal
 - **Kullanıcılar** (yalnızca yönetici): yeni hesap, danışman/müşteri yapma, silme
 - **Raporlar (DevExpress XtraReports):** şehre göre gruplu ilan raporu ve güne göre gruplu randevu raporu; önizleme, yazdırma, PDF
@@ -23,6 +23,8 @@ Masaüstünde eklenen bir ilan, web sitesinde de hemen görünür.
 
 ### Web sitesi (`Emlak.Web`)
 - 81 ilin bölgelere göre renklendirildiği Türkiye haritası; ile tıklayınca o ilin ilanları
+- **Yapay zekâ ile arama:** "Malatya'da 7 milyon altı satılık ev" gibi bir cümle filtrelere çevrilir
+- İlan detayında m² fiyatının benzer ilanlarla karşılaştırması
 - Kategori, durum, şehir, fiyat ve oda sayısına göre filtreleme
 - İlan detayı, fotoğraf galerisi, kredi hesaplama, ilan karşılaştırma, favoriler, randevu alma
 - Müşteri, danışman ve yönetici rolleri; yönetici paneli
@@ -72,6 +74,13 @@ Anahtar **koda ve depoya yazılmaz**; şu yollardan biriyle verilir:
 - `Emlak.Web/appsettings.Development.json` içinde `"Gemini": { "ApiKey": "..." }` (bu dosya `.gitignore`'dadır)
 
 Anahtar yoksa uygulama çalışmaya devam eder, yalnızca yapay zekâ ile açıklama yazma kullanılamaz.
+
+### Yapay zekâ mimarisi
+
+`Emlak.Core/YapayZeka` klasöründe tek bir `GeminiIstemcisi` ve generic soyut `YapayZekaGorevi<TGirdi, TSonuc>` sınıfı vardır.
+Her özellik (`IlanYazari`, `AkilliArama`, `FiyatYorumcusu`, `PortfoyAsistani`, `MusteriMesajYazari`) bu sınıftan türer ve yalnızca
+talimatını, mesajını ve cevabın nasıl okunacağını tanımlar. Sayılar (ör. m² fiyat karşılaştırması) C# ile hesaplanır, model yalnızca yorumlar;
+modelin JSON cevabı denetlenir; müşteri adı ve telefonu modele gönderilmez.
 
 ## Yapay zekâ kullanım beyanı
 
