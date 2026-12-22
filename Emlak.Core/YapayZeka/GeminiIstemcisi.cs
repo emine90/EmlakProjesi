@@ -17,7 +17,7 @@ public sealed class GeminiIstemcisi
 {
     public const string AnahtarDegiskeni = "GEMINI_API_KEY";
     // "gemini-flash-latest" Google'ın en güncel Flash modelini gösteren takma addır; model adı eskiyince kod bozulmaz.
-    public const string VarsayilanModel = "gemini-flash-latest";
+    public const string VarsayilanModel = "gemini-flash-lite-latest";   // hızlı model; uzun "düşünme" yapmaz
     private const string Adres = "https://generativelanguage.googleapis.com/v1beta/models/";
 
     private readonly HttpClient _http;
@@ -32,7 +32,7 @@ public sealed class GeminiIstemcisi
 
     /// <summary>Anahtar verilmezse GEMINI_API_KEY, model verilmezse GEMINI_MODEL ortam değişkenine bakar.</summary>
     public static GeminiIstemcisi Olustur(string? apiAnahtari = null, string? model = null) =>
-        new(new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+        new(new HttpClient { Timeout = TimeSpan.FromSeconds(120) },
             string.IsNullOrWhiteSpace(apiAnahtari) ? Environment.GetEnvironmentVariable(AnahtarDegiskeni) : apiAnahtari,
             string.IsNullOrWhiteSpace(model) ? Environment.GetEnvironmentVariable("GEMINI_MODEL") : model);
 
@@ -84,16 +84,18 @@ public sealed class GeminiIstemcisi
         throw new InvalidOperationException(sonHata);
     }
 
-    /// <summary>Yedek model: ana model yoğunsa kullanılır.</summary>
-    public const string YedekModel = "gemini-flash-lite-latest";
+    /// <summary>Yedek model: ana model yoğunsa ya da geç kalırsa kullanılır.</summary>
+    public const string YedekModel = "gemini-flash-latest";
+
+    /// <summary>Tek bir denemenin en uzun süresi; aşılırsa sıradaki deneme yapılır.</summary>
+    public static readonly TimeSpan DenemeSuresi = TimeSpan.FromSeconds(25);
 
     /// <summary>Sırayla denenecek model ve öncesinde beklenecek saniye.</summary>
     private IEnumerable<(string Model, int Bekleme)> Denemeler()
     {
         yield return (Model, 0);
-        yield return (Model, 2);
         if (Model != YedekModel) yield return (YedekModel, 1);
-        yield return (Model, 5);
+        yield return (Model, 3);
     }
 
     /// <summary>Sunucu tarafı geçici hatalar tekrar denenir; anahtar/kota hataları denenmez.</summary>
@@ -108,12 +110,18 @@ public sealed class GeminiIstemcisi
         istek.Headers.Add("x-goog-api-key", _anahtar);
         istek.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
+        using var sure = CancellationTokenSource.CreateLinkedTokenSource(iptal);
+        sure.CancelAfter(DenemeSuresi);
         try
         {
-            using var yanit = await _http.SendAsync(istek, iptal);
-            return ((int)yanit.StatusCode, await yanit.Content.ReadAsStringAsync(iptal));
+            using var yanit = await _http.SendAsync(istek, sure.Token);
+            return ((int)yanit.StatusCode, await yanit.Content.ReadAsStringAsync(sure.Token));
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !iptal.IsCancellationRequested)
+        catch (OperationCanceledException) when (!iptal.IsCancellationRequested)
+        {
+            return (504, "");   // geç kaldı: sunucu tarafı gecikme sayılır, sıradaki deneme yapılır
+        }
+        catch (HttpRequestException e)
         {
             throw new InvalidOperationException("Yapay zekâ servisine ulaşılamadı. İnternet bağlantını kontrol et.", e);
         }
@@ -143,7 +151,7 @@ public sealed class GeminiIstemcisi
             403 => "Google bu projeye ücretsiz Gemini erişimi vermiyor. AI Studio'da yeni bir proje/anahtar dene. " + ayrinti,
             404 => $"'{Model}' modeli bulunamadı. GEMINI_MODEL ortam değişkeniyle başka bir model adı dene.",
             429 => "Ücretsiz kullanım sınırı doldu. Biraz (ya da yarına kadar) bekleyip tekrar dene.",
-            >= 500 => "Google'ın yapay zekâ sunucusu şu an çok yoğun (birkaç kez denendi). Bir dakika sonra tekrar dene.",
+            >= 500 => "Google'ın yapay zekâ sunucusu şu an çok yoğun ya da geç cevap veriyor (birkaç kez denendi). Bir dakika sonra tekrar dene.",
             _ => $"Yapay zekâ isteği başarısız oldu ({kod}). {ayrinti}".Trim()
         };
     }
