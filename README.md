@@ -13,8 +13,8 @@ Masaüstünde eklenen bir ilan, web sitesinde de hemen görünür.
 
 ### Masaüstü uygulaması (`Emlak.Masaustu`)
 - Rol tabanlı giriş (yalnızca danışman ve yönetici girebilir)
-- **İlanlar:** DevExpress GridControl ile listeleme, arama, gruplama ve alt toplamlar; ekleme, düzenleme, yayından kaldırma, silme; Excel'e aktarma
-- **Yapay zekâ (Google Gemini):** ilan açıklaması yazma, doğal dilde arama, fiyat analizi, portföy asistanı (soru-cevap), müşteriye randevu hatırlatma mesajı
+- **İlanlar:** DevExpress GridControl ile listeleme, arama, gruplama ve alt toplamlar; ekleme, düzenleme, yayından kaldırma, silme; fotoğraf ekleme (en çok 8, kapak seçimi); Excel'e aktarma
+- **Yapay zekâ (Google Gemini):** ilan açıklaması yazma, doğal dilde arama, fiyat analizi, müşteriye randevu hatırlatma mesajı
 - **Randevular:** listeleme, boş saatlerden yeni randevu, iptal
 - **Kullanıcılar** (yalnızca yönetici): yeni hesap, danışman/müşteri yapma, silme
 - **Raporlar (DevExpress XtraReports):** şehre göre gruplu ilan raporu ve güne göre gruplu randevu raporu; önizleme, yazdırma, PDF
@@ -78,9 +78,10 @@ Anahtar yoksa uygulama çalışmaya devam eder, yalnızca yapay zekâ ile açık
 ### Yapay zekâ mimarisi
 
 `Emlak.Core/YapayZeka` klasöründe tek bir `GeminiIstemcisi` ve generic soyut `YapayZekaGorevi<TGirdi, TSonuc>` sınıfı vardır.
-Her özellik (`IlanYazari`, `AkilliArama`, `FiyatYorumcusu`, `PortfoyAsistani`, `MusteriMesajYazari`) bu sınıftan türer ve yalnızca
+Her özellik (`IlanYazari`, `AkilliArama`, `FiyatYorumcusu`, `MusteriMesajYazari`) bu sınıftan türer ve yalnızca
 talimatını, mesajını ve cevabın nasıl okunacağını tanımlar. Sayılar (ör. m² fiyat karşılaştırması) C# ile hesaplanır, model yalnızca yorumlar;
-modelin JSON cevabı denetlenir; müşteri adı ve telefonu modele gönderilmez.
+modelin JSON cevabı denetlenir; müşteri adı ve telefonu modele gönderilmez. Google'ın sunucusu yoğunken (5xx) istek
+birkaç kez yeniden denenir ve gerekirse daha hafif yedek modele geçilir.
 
 ## Yapay zekâ kullanım beyanı
 
