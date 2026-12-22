@@ -1,3 +1,4 @@
+using System.IO;
 using DevExpress.Utils;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
@@ -7,6 +8,7 @@ using DevExpress.XtraLayout.Utils;
 using Emlak.Core.Harita;
 using Emlak.Core.Modeller;
 using Emlak.Core.Servisler;
+using Emlak.Veri;
 
 namespace Emlak.Masaustu.Formlar;
 
@@ -27,6 +29,13 @@ public class IlanDuzenleFormu : XtraForm
     private readonly CheckEdit _esyali = new() { Text = "Eşyalı" }, _imarli = new() { Text = "İmarlı" };
     private readonly MemoEdit _aciklama = new();
     private readonly SimpleButton _aiDugme = new() { Text = "Yapay zekâ ile yaz", Size = new Size(160, 36), Anchor = AnchorStyles.Left | AnchorStyles.Top };
+    // Fotoğraflar: listedeki ilk fotoğraf kapak olur. Bu pencerede yeni kaydedilen dosyalar
+    // vazgeçilirse diskten silinir; listeden çıkarılanlar ancak kaydedince silinir.
+    private readonly List<string> _fotograflar = [];
+    private readonly List<string> _yeniDosyalar = [];
+    private readonly FlowLayoutPanel _fotoSeridi = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false };
+    private readonly SimpleButton _fotoDugme = new() { Text = "Fotoğraf ekle", Size = new Size(110, 84) };
+    private bool _kaydedildi;
     private LayoutControlItem _odaOge = null!, _yasOge = null!, _esyaliOge = null!, _imarliOge = null!, _kullanimOge = null!;
 
     public IlanDuzenleFormu(Kullanici kullanici, IlanServisi ilanlar, IlanYazari yazari, Ilan? ilan)
@@ -38,14 +47,18 @@ public class IlanDuzenleFormu : XtraForm
 
         Text = ilan is null ? "Yeni ilan" : $"İlanı düzenle — No {ilan.Id}";
         Icon = Gorunum.Ikon();
-        ClientSize = new Size(620, 740);
+        ClientSize = new Size(620, 860);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
 
         AlanlariKur();
         DugmeleriKur();
-        if (ilan is not null) Doldur(ilan);
+        if (ilan is not null)
+        {
+            Doldur(ilan);
+            _fotograflar.AddRange(ilan.Fotograflar);
+        }
         else
         {
             _kategori.SelectedIndex = 0;
@@ -53,6 +66,12 @@ public class IlanDuzenleFormu : XtraForm
             _oda.Value = 2;
         }
         KategoriyeGoreGoster();
+        FotograflariGoster();
+        FormClosed += (_, _) =>
+        {
+            // Kaydedilmeden kapatıldıysa bu pencerede yüklenen dosyalar boşta kalmasın.
+            if (!_kaydedildi) foreach (var d in _yeniDosyalar) FotografDosyalari.Sil(d);
+        };
     }
 
     private void AlanlariKur()
@@ -80,6 +99,13 @@ public class IlanDuzenleFormu : XtraForm
         aciklama.SizeConstraintsType = SizeConstraintsType.Custom;
         aciklama.MinSize = new Size(100, 150);
         aciklama.MaxSize = new Size(0, 150);
+        var fotoKutu = new PanelControl { BorderStyle = BorderStyles.NoBorder };
+        fotoKutu.Controls.Add(_fotoSeridi);
+        var foto = Oge(y, fotoKutu, $"Fotoğraflar (en çok {Ilan.EnCokFotograf}; ilki kapak olur — JPG, PNG, WEBP, en çok 5 MB)");
+        foto.SizeConstraintsType = SizeConstraintsType.Custom;
+        foto.MinSize = new Size(100, 104);
+        foto.MaxSize = new Size(0, 104);
+        _fotoDugme.Click += (_, _) => FotografSec();
         y.Root.AddItem(new EmptySpaceItem());
         y.EndUpdate();
         Controls.Add(y);
@@ -164,14 +190,133 @@ public class IlanDuzenleFormu : XtraForm
         if (!Dogrula()) return;
         try
         {
-            if (_ilan is null) _ilanlar.Ekle(_kullanici, FormuOku());
-            else _ilanlar.Guncelle(_kullanici, _ilan.Id, FormuOku());
+            if (_ilan is null) _ilanlar.Ekle(_kullanici, FormuOku(), _fotograflar);
+            else
+            {
+                var guncel = _ilanlar.Guncelle(_kullanici, _ilan.Id, FormuOku());
+                foreach (var cikan in _ilanlar.FotograflariGuncelle(_kullanici, guncel, _fotograflar))
+                    FotografDosyalari.Sil(cikan);
+            }
+            _kaydedildi = true;
             DialogResult = DialogResult.OK;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or UnauthorizedAccessException)
         {
             XtraMessageBox.Show(this, e.Message, "İlan kaydedilemedi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    // ---------- Fotoğraflar ----------
+    private void FotografSec()
+    {
+        var kalan = Ilan.EnCokFotograf - _fotograflar.Count;
+        if (kalan <= 0)
+        {
+            XtraMessageBox.Show(this, $"Bir ilana en çok {Ilan.EnCokFotograf} fotoğraf eklenebilir.", "Fotoğraf", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        using var sec = new OpenFileDialog
+        {
+            Title = "İlan fotoğrafı seç",
+            Filter = "Fotoğraflar (*.jpg;*.jpeg;*.png;*.webp)|*.jpg;*.jpeg;*.png;*.webp",
+            Multiselect = true
+        };
+        if (sec.ShowDialog(this) != DialogResult.OK) return;
+
+        var sorunlar = new List<string>();
+        foreach (var yol in sec.FileNames.Take(kalan))
+        {
+            try
+            {
+                // Kaydetme web sitesiyle aynı kodla yapılır: boyut ve dosya içeriği orada denetlenir.
+                var ad = FotografDosyalari.Kaydet(File.ReadAllBytes(yol), Path.GetFileName(yol));
+                _fotograflar.Add(ad);
+                _yeniDosyalar.Add(ad);
+            }
+            catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                sorunlar.Add(e.Message);
+            }
+        }
+        if (sec.FileNames.Length > kalan)
+            sorunlar.Add($"En çok {Ilan.EnCokFotograf} fotoğraf olabileceği için {sec.FileNames.Length - kalan} dosya eklenmedi.");
+        FotograflariGoster();
+        if (sorunlar.Count > 0)
+            XtraMessageBox.Show(this, string.Join("\n", sorunlar), "Bazı fotoğraflar eklenmedi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private void FotograflariGoster()
+    {
+        _fotoSeridi.SuspendLayout();
+        foreach (Control c in _fotoSeridi.Controls.Cast<Control>().ToList())
+            if (c != _fotoDugme) c.Dispose();
+        _fotoSeridi.Controls.Clear();
+        for (var i = 0; i < _fotograflar.Count; i++) _fotoSeridi.Controls.Add(Kucuk(_fotograflar[i], i == 0));
+        _fotoSeridi.Controls.Add(_fotoDugme);
+        _fotoDugme.Enabled = _fotograflar.Count < Ilan.EnCokFotograf;
+        _fotoSeridi.ResumeLayout();
+    }
+
+    // Tek fotoğrafın küçük resmi: üstünde "Kapak" ya da "Kapak yap", köşesinde kaldır düğmesi.
+    private Control Kucuk(string dosya, bool kapak)
+    {
+        var kutu = new PanelControl { Size = new Size(112, 84), Margin = new System.Windows.Forms.Padding(0, 0, 8, 0), BorderStyle = BorderStyles.Simple };
+        var resim = new PictureEdit { Dock = DockStyle.Fill, Image = Onizleme(dosya) };
+        resim.Properties.SizeMode = DevExpress.XtraEditors.Controls.PictureSizeMode.Zoom;
+        resim.Properties.ShowMenu = false;
+        resim.Properties.ReadOnly = true;
+        resim.Properties.NullText = "Önizleme yok";
+
+        var kaldir = new SimpleButton { Text = "✕", Size = new Size(24, 22), Location = new Point(86, 2) };
+        kaldir.ToolTip = "Fotoğrafı kaldır";
+        kaldir.Click += (_, _) =>
+        {
+            _fotograflar.Remove(dosya);
+            if (_yeniDosyalar.Remove(dosya)) FotografDosyalari.Sil(dosya);   // henüz kaydedilmemişse hemen sil
+            FotograflariGoster();
+        };
+
+        var etiket = new LabelControl { Text = kapak ? "Kapak" : "Kapak yap", Location = new Point(4, 64), Cursor = kapak ? Cursors.Default : Cursors.Hand };
+        etiket.Appearance.BackColor = kapak ? Gorunum.Mor : Color.FromArgb(200, Color.White);
+        etiket.Appearance.ForeColor = kapak ? Color.White : Gorunum.Mor;
+        etiket.Appearance.Options.UseBackColor = etiket.Appearance.Options.UseForeColor = true;
+        etiket.Padding = new System.Windows.Forms.Padding(4, 1, 4, 1);
+        if (!kapak)
+            etiket.Click += (_, _) =>
+            {
+                _fotograflar.Remove(dosya);
+                _fotograflar.Insert(0, dosya);
+                FotograflariGoster();
+            };
+
+        kutu.Controls.Add(kaldir);
+        kutu.Controls.Add(etiket);
+        kutu.Controls.Add(resim);
+        kaldir.BringToFront();
+        etiket.BringToFront();
+        return kutu;
+    }
+
+    // Dosya kilitlenmesin diye bellekten okunur. WEBP'yi Windows'un eski resim kütüphanesi açamayabilir;
+    // o zaman önizleme yerine yazı görünür, fotoğraf yine ilana eklenir.
+    private static Image? Onizleme(string dosya)
+    {
+        try
+        {
+            using var akis = new MemoryStream(File.ReadAllBytes(FotografDosyalari.Yol(dosya)));
+            using var asil = Image.FromStream(akis);
+            return new Bitmap(asil, Olcek(asil.Size, new Size(220, 160)));
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or OutOfMemoryException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static Size Olcek(Size s, Size kutu)
+    {
+        var k = Math.Min(1.0, Math.Min((double)kutu.Width / s.Width, (double)kutu.Height / s.Height));
+        return new Size(Math.Max(1, (int)(s.Width * k)), Math.Max(1, (int)(s.Height * k)));
     }
 
     // YAPAY ZEKÂ: formdaki bilgilerden açıklama yazdırır; beklerken pencere donmaz (async/await).
