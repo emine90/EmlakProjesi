@@ -298,7 +298,7 @@ public class AnaForm : RibbonForm
         if (form.ShowDialog(this) != DialogResult.OK || form.Sonuc is not { } sonuc) return;
         _aiFiltre = sonuc;
         Yenile();
-        _aiYazi.Text = $"<b>Yapay zekâ ile arama:</b> {System.Net.WebUtility.HtmlEncode(sonuc.Ozet)}   ·   {_gorunum.DataRowCount} yayındaki ilan bulundu";
+        _aiYazi.Text = $"<b>Yapay zekâ ile arama:</b> {GuvenliMetin(sonuc.Ozet)}   ·   {_gorunum.DataRowCount} yayındaki ilan bulundu";
         _aiSerit.Visible = true;
     }
 
@@ -459,4 +459,8 @@ public class AnaForm : RibbonForm
 
     private DialogResult Sor(string soru, string baslik, MessageBoxIcon simge = MessageBoxIcon.Question) =>
         XtraMessageBox.Show(this, soru, baslik, MessageBoxButtons.YesNo, simge, MessageBoxDefaultButton.Button2);
+
+    // DevExpress'in HTML biçimli etiketine düz metin koyarken etiket sayılabilecek karakterler etkisizleştirilir.
+    // (HtmlEncode "·" gibi harfleri &#183; yapıyor, etiket bunları çözmediği için ekranda kod görünüyordu.)
+    private static string GuvenliMetin(string metin) => metin.Replace('<', '‹').Replace('>', '›');
 }
