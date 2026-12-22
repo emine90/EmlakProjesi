@@ -116,5 +116,8 @@ Kontrol("Müşteri mesajı: ad bizim tarafta yerine konur", yz.MesajYazari.Cozum
 var portfoy = yz.Portfoy.MesajOlustur(new("Özetle", servis.Tumu, [randevu]));
 Kontrol("Portföy asistanına ilanlar gider, kişisel bilgi gitmez", portfoy.Contains(servis.Tumu[0].Baslik) && !portfoy.Contains("Zeynep") && !portfoy.Contains("0555"));
 Kontrol("Anahtar yoksa asistan istek göndermez", Firlatir<InvalidOperationException>(() => yz.Portfoy.CalistirAsync(new("Özetle", servis.Tumu, [])).GetAwaiter().GetResult()));
+Kontrol("Sunucu yoğunluğu (503) tekrar denenir", GeminiIstemcisi.TekrarDenenebilir(503) && GeminiIstemcisi.TekrarDenenebilir(500));
+Kontrol("Kota (429) ve anahtar (401) hatası tekrar denenmez", !GeminiIstemcisi.TekrarDenenebilir(429) && !GeminiIstemcisi.TekrarDenenebilir(401));
+
 Console.WriteLine(hata == 0 ? "\nHepsi geçti." : $"\n{hata} hata var.");
 return hata;

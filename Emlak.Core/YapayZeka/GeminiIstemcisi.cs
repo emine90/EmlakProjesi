@@ -68,29 +68,54 @@ public sealed class GeminiIstemcisi
             ["generationConfig"] = ayar
         };
 
-        using var istek = new HttpRequestMessage(HttpMethod.Post, $"{Adres}{Uri.EscapeDataString(Model)}:generateContent")
+        var json = govde.ToJsonString();
+
+        // Google'ın sunucusu yoğunken (500/503) birkaç saniye bekleyip tekrar denenir;
+        // olmazsa daha hafif yedek modele geçilir. Kullanıcı ancak hepsi başarısız olursa hata görür.
+        string? sonHata = null;
+        foreach (var (model, bekleme) in Denemeler())
         {
-            Content = new StringContent(govde.ToJsonString(), Encoding.UTF8, "application/json")
+            if (bekleme > 0) await Task.Delay(TimeSpan.FromSeconds(bekleme), iptal);
+            var (kod, metin) = await GonderAsync(model, json, iptal);
+            if (kod is >= 200 and < 300) return MetniAl(metin);
+            sonHata = HataMesaji(kod, metin);
+            if (!TekrarDenenebilir(kod)) break;
+        }
+        throw new InvalidOperationException(sonHata);
+    }
+
+    /// <summary>Yedek model: ana model yoğunsa kullanılır.</summary>
+    public const string YedekModel = "gemini-flash-lite-latest";
+
+    /// <summary>Sırayla denenecek model ve öncesinde beklenecek saniye.</summary>
+    private IEnumerable<(string Model, int Bekleme)> Denemeler()
+    {
+        yield return (Model, 0);
+        yield return (Model, 2);
+        if (Model != YedekModel) yield return (YedekModel, 1);
+        yield return (Model, 5);
+    }
+
+    /// <summary>Sunucu tarafı geçici hatalar tekrar denenir; anahtar/kota hataları denenmez.</summary>
+    public static bool TekrarDenenebilir(int kod) => kod >= 500;
+
+    private async Task<(int Kod, string Metin)> GonderAsync(string model, string json, CancellationToken iptal)
+    {
+        using var istek = new HttpRequestMessage(HttpMethod.Post, $"{Adres}{Uri.EscapeDataString(model)}:generateContent")
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
         istek.Headers.Add("x-goog-api-key", _anahtar);
         istek.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        HttpResponseMessage yanit;
         try
         {
-            yanit = await _http.SendAsync(istek, iptal);
+            using var yanit = await _http.SendAsync(istek, iptal);
+            return ((int)yanit.StatusCode, await yanit.Content.ReadAsStringAsync(iptal));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !iptal.IsCancellationRequested)
         {
             throw new InvalidOperationException("Yapay zekâ servisine ulaşılamadı. İnternet bağlantını kontrol et.", e);
-        }
-
-        using (yanit)
-        {
-            var metin = await yanit.Content.ReadAsStringAsync(iptal);
-            if (!yanit.IsSuccessStatusCode)
-                throw new InvalidOperationException(HataMesaji((int)yanit.StatusCode, metin));
-            return MetniAl(metin);
         }
     }
 
@@ -118,7 +143,7 @@ public sealed class GeminiIstemcisi
             403 => "Google bu projeye ücretsiz Gemini erişimi vermiyor. AI Studio'da yeni bir proje/anahtar dene. " + ayrinti,
             404 => $"'{Model}' modeli bulunamadı. GEMINI_MODEL ortam değişkeniyle başka bir model adı dene.",
             429 => "Ücretsiz kullanım sınırı doldu. Biraz (ya da yarına kadar) bekleyip tekrar dene.",
-            >= 500 => "Yapay zekâ servisi şu an yanıt vermiyor. Biraz sonra tekrar dene.",
+            >= 500 => "Google'ın yapay zekâ sunucusu şu an çok yoğun (birkaç kez denendi). Bir dakika sonra tekrar dene.",
             _ => $"Yapay zekâ isteği başarısız oldu ({kod}). {ayrinti}".Trim()
         };
     }
