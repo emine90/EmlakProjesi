@@ -97,18 +97,12 @@ public class IlanDuzenleFormu : XtraForm
         _kullanimOge = Oge(y, _kullanim, "Kullanım amacı (ör. Mağaza, Ofis)");
         var aciklama = Oge(y, _aciklama, "Açıklama (birkaç not yazıp yapay zekâya tamamlatabilirsin)");
         aciklama.SizeConstraintsType = SizeConstraintsType.Custom;
-        aciklama.MinSize = new Size(100, 150);
-        aciklama.MaxSize = new Size(0, 150);
-        var fotoKutu = new PanelControl { BorderStyle = BorderStyles.NoBorder };
-        fotoKutu.Controls.Add(_fotoSeridi);
-        var foto = Oge(y, fotoKutu, $"Fotoğraflar (en çok {Ilan.EnCokFotograf}; ilki kapak olur — JPG, PNG, WEBP, en çok 5 MB)");
-        foto.SizeConstraintsType = SizeConstraintsType.Custom;
-        foto.MinSize = new Size(100, 104);
-        foto.MaxSize = new Size(0, 104);
-        _fotoDugme.Click += (_, _) => FotografSec();
+        aciklama.MinSize = new Size(100, 130);
+        aciklama.MaxSize = new Size(0, 130);
         y.Root.AddItem(new EmptySpaceItem());
         y.EndUpdate();
         Controls.Add(y);
+        Controls.Add(FotografBolumu());
 
         _kategori.SelectedIndexChanged += (_, _) => KategoriyeGoreGoster();
         // Şehir seçilince konum o ilin ortasına gelir; istenirse elle düzeltilir.
@@ -126,6 +120,22 @@ public class IlanDuzenleFormu : XtraForm
         _aciklama.Properties.MaxLength = Ilan.EnUzunAciklama;
         _aciklama.Properties.WordWrap = true;
         _aciklama.Properties.ScrollBars = ScrollBars.Vertical;
+    }
+
+    // Fotoğraf şeridi formun altında ayrı bir bölümdür; içindeki küçük resimler yana doğru kayar.
+    private Control FotografBolumu()
+    {
+        var bolum = new PanelControl { Dock = DockStyle.Bottom, Height = 138, BorderStyle = BorderStyles.NoBorder, Padding = new System.Windows.Forms.Padding(16, 0, 16, 4) };
+        var baslik = new LabelControl
+        {
+            Text = $"Fotoğraflar (en çok {Ilan.EnCokFotograf}; ilki kapak olur — JPG, PNG, WEBP, en çok 5 MB)",
+            Dock = DockStyle.Top,
+            Padding = new System.Windows.Forms.Padding(0, 0, 0, 6)
+        };
+        bolum.Controls.Add(_fotoSeridi);
+        bolum.Controls.Add(baslik);
+        _fotoDugme.Click += (_, _) => FotografSec();
+        return bolum;
     }
 
     private void DugmeleriKur()
