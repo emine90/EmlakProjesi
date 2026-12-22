@@ -32,7 +32,6 @@ public class AnaForm : RibbonForm
     private readonly Panel _ilanSayfasi = new() { Dock = DockStyle.Fill };
     private readonly PanelControl _aiSerit = new() { Dock = DockStyle.Top, Height = 44, Visible = false };
     private readonly LabelControl _aiYazi = new() { Dock = DockStyle.Fill, AutoSizeMode = LabelAutoSizeMode.None, AllowHtmlString = true };
-    private readonly AsistanPaneli _asistanPaneli;
 
     // Şeritte seçilen sayfaya göre ortada gösterilen içerik.
     private readonly Panel _icerik = new() { Dock = DockStyle.Fill };
@@ -50,7 +49,6 @@ public class AnaForm : RibbonForm
         _randevuPaneli = new RandevuPaneli(servis.Randevular) { Dock = DockStyle.Fill };
         _kullaniciPaneli = new KullaniciPaneli(servis.Kullanicilar) { Dock = DockStyle.Fill };
         _grafikPaneli = new GrafikPaneli(servis.Ilanlar, servis.Randevular) { Dock = DockStyle.Fill };
-        _asistanPaneli = new AsistanPaneli(servis.Asistan.Portfoy, servis.Ilanlar, servis.Randevular) { Dock = DockStyle.Fill };
         _randevuPaneli.SecimDegisti += (_, _) => DugmeleriGuncelle();
         _kullaniciPaneli.SecimDegisti += (_, _) => DugmeleriGuncelle();
 
@@ -64,7 +62,7 @@ public class AnaForm : RibbonForm
         AiSeridiniKur();
         _ilanSayfasi.Controls.AddRange([_tablo, _aiSerit]);
         _tablo.BringToFront();
-        _icerik.Controls.AddRange([_ilanSayfasi, _randevuPaneli, _kullaniciPaneli, _grafikPaneli, _asistanPaneli]);
+        _icerik.Controls.AddRange([_ilanSayfasi, _randevuPaneli, _kullaniciPaneli, _grafikPaneli]);
         SeritiKur();
         Controls.Add(_icerik);
         Controls.Add(_serit);
@@ -143,14 +141,6 @@ public class AnaForm : RibbonForm
         raporlar.Groups.AddRange([ilanRapor, grafik]);
         _serit.Pages.Add(raporlar);
         _sayfaIcerikleri[raporlar] = _grafikPaneli;
-
-        // Yapay zekâ asistanı: ofisin verileri hakkında soru-cevap.
-        var asistan = new RibbonPage("Yapay zekâ asistanı");
-        var asistanGrup = new RibbonPageGroup("Asistan") { AllowTextClipping = false };
-        asistanGrup.ItemLinks.Add(Dugme("Verilerimle ilgili soru sor", "question", (_, _) => _asistanPaneli.Focus()));
-        asistan.Groups.Add(asistanGrup);
-        _serit.Pages.Add(asistan);
-        _sayfaIcerikleri[asistan] = _asistanPaneli;
 
         _serit.SelectedPageChanged += (_, _) => SayfayiGoster();
 
