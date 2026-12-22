@@ -132,7 +132,7 @@
                 @{ var piyasa = PiyasaKarsilastirmasi.Hesapla(detay, Servis.Tumu); }
                 @if (piyasa.BenzerSayisi > 0)
                 {
-                    <tr><th scope="row">m² fiyatı</th><td>@Para(piyasa.IlanMetreKareFiyati) · @piyasa.SeviyeYazisi
+                    <tr><th scope="row">Piyasaya göre</th><td>@Para(piyasa.IlanMetreKareFiyati) · @piyasa.SeviyeYazisi
                         (@piyasa.Kapsam ortalaması @Para(piyasa.OrtalamaMetreKareFiyati), @piyasa.BenzerSayisi benzer ilan)</td></tr>
                 }
             </table>
